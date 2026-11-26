@@ -53,6 +53,7 @@ type ChefSpriteKey =
   | 'chef_poses/idle'
   | 'chef_poses/walking'
   | 'chef_poses/celebrating'
+  | 'chef_poses/worried'
   | 'chef_skins/diner'
   | 'chef_skins/retro'
   | 'chef_skins/cafe'
@@ -118,52 +119,52 @@ const ACCESSORY_OVERLAY_KEYS: Record<string, string> = {
   scarf: 'wardrobe/acc_scarf'
 };
 
-const SPRITE_ANCHORS: Record<ChefSpriteKey, ChefSpriteAnchors> = {
+const SPRITE_ANCHORS: Record<Exclude<ChefSpriteKey, 'chef_poses/worried'>, ChefSpriteAnchors> = {
   'chef_poses/idle': {
-    feet: [0.5, 0.986],
-    head: [0.535, 0.341],
-    hat: [0.511, 0.14],
-    eyes: { x: 0.557, y: 0.338, span: 0.239 },
-    chest: [0.531, 0.676],
-    neckY: 0.527,
-    hand: [0.68, 0.63],
+    feet: [0.5, 0.985],
+    head: [0.54, 0.39],
+    hat: [0.46, 0.14],
+    eyes: { x: 0.59, y: 0.38, span: 0.24 },
+    chest: [0.55, 0.68],
+    neckY: 0.51,
+    hand: [0.81, 0.67],
     defaultHat: 'straw',
     isCanonicalDiner: true,
     baseHeight: 75
   },
   'chef_poses/walking': {
-    feet: [0.5, 0.986],
-    head: [0.561, 0.348],
-    hat: [0.537, 0.154],
-    eyes: { x: 0.583, y: 0.336, span: 0.242 },
-    chest: [0.557, 0.676],
-    neckY: 0.55,
-    hand: [0.76, 0.545],
+    feet: [0.5, 0.985],
+    head: [0.53, 0.385],
+    hat: [0.46, 0.135],
+    eyes: { x: 0.58, y: 0.375, span: 0.24 },
+    chest: [0.54, 0.665],
+    neckY: 0.505,
+    hand: [0.84, 0.65],
     defaultHat: 'straw',
     isCanonicalDiner: true,
     baseHeight: 75
   },
   'chef_poses/celebrating': {
     feet: [0.5, 0.985],
-    head: [0.48, 0.315],
-    hat: [0.463, 0.125],
-    eyes: { x: 0.489, y: 0.296, span: 0.15 },
-    chest: [0.54, 0.665],
-    neckY: 0.51,
-    hand: [0.715, 0.42],
+    head: [0.55, 0.37],
+    hat: [0.4, 0.13],
+    eyes: { x: 0.61, y: 0.355, span: 0.22 },
+    chest: [0.58, 0.61],
+    neckY: 0.48,
+    hand: [0.89, 0.3],
     defaultHat: 'straw',
     isCanonicalDiner: true,
     hasRays: true,
     baseHeight: 72
   },
   'chef_skins/diner': {
-    feet: [0.5, 0.991],
-    head: [0.479, 0.334],
-    hat: [0.457, 0.145],
-    eyes: { x: 0.506, y: 0.331, span: 0.187 },
-    chest: [0.476, 0.667],
-    neckY: 0.555,
-    hand: [0.795, 0.509],
+    feet: [0.5, 0.985],
+    head: [0.49, 0.395],
+    hat: [0.42, 0.14],
+    eyes: { x: 0.54, y: 0.38, span: 0.22 },
+    chest: [0.5, 0.67],
+    neckY: 0.51,
+    hand: [0.79, 0.49],
     defaultHat: 'straw',
     isCanonicalDiner: true,
     baseHeight: 75
@@ -394,6 +395,7 @@ function selectChefSpriteKey(
   const themed = THEMED_OUTFIT_SPRITES[outfit];
   if (themed) return themed;
   if (effectivePose === 'celebrating') return 'chef_poses/celebrating';
+  if (effectivePose === 'worried' && sprites.get('chef_poses/worried')) return 'chef_poses/worried';
   if (isHolding || effectivePose === 'carrying') return 'chef_skins/diner';
   if (effectivePose === 'walking') return 'chef_poses/walking';
   return 'chef_poses/idle';
@@ -630,7 +632,9 @@ function isLosslessDefault(ap: ChefAppearance, anchors: ChefSpriteAnchors): bool
   const hairDefault = (ap.hairColor || DEFAULT_HAIR).toUpperCase() === DEFAULT_HAIR;
   const hairStyleDefault = !ap.hairStyle || ap.hairStyle === 'bob';
   const eyeStyleDefault = !ap.eyeStyle || ap.eyeStyle === 'classic';
-  const hatMatchesNative = ap.hat === anchors.defaultHat;
+  const hatMatchesNative = anchors.isCanonicalDiner
+    ? ap.hat === anchors.defaultHat || ap.hat === 'toque'
+    : ap.hat === anchors.defaultHat;
   const accNone = ap.accessory === 'none';
   if (!skinDefault || !hairDefault || !hairStyleDefault || !eyeStyleDefault || !hatMatchesNative || !accNone) {
     return false;
@@ -661,7 +665,9 @@ function getCustomizedChefSprite(
   ap: ChefAppearance,
   anchors: ChefSpriteAnchors
 ): CachedChefCanvas {
-  const replaceHat = ap.hat !== anchors.defaultHat;
+  const replaceHat = anchors.isCanonicalDiner
+    ? !(ap.hat === anchors.defaultHat || ap.hat === 'toque')
+    : ap.hat !== anchors.defaultHat;
   const customHairStyle = Boolean(ap.hairStyle && ap.hairStyle !== 'bob');
   const customEyeStyle = Boolean(ap.eyeStyle && ap.eyeStyle !== 'classic');
   const hatOverlayKey = replaceHat
@@ -3200,7 +3206,10 @@ export function drawChef(
     return;
   }
 
-  const anchors = SPRITE_ANCHORS[spriteKey];
+  const anchors =
+    spriteKey === 'chef_poses/worried'
+      ? SPRITE_ANCHORS['chef_poses/idle']
+      : SPRITE_ANCHORS[spriteKey];
 
   ctx.save();
   ctx.translate(x, y);
@@ -3315,7 +3324,7 @@ export function drawChef(
   }
 
   // Reactive facial expression overlays
-  if (expression !== 'neutral' && effectivePose !== 'celebrating') {
+  if (expression !== 'neutral' && effectivePose !== 'celebrating' && spriteKey !== 'chef_poses/worried') {
     const eyeY = spriteTop + anchors.eyes.y * dh;
     const eyeCX = spriteLeft + anchors.eyes.x * dw;
     const halfSpan = anchors.eyes.span * dw * 0.5;
@@ -3437,7 +3446,7 @@ export function drawChef(
       drawCelebrationRays(ctx, time);
     }
     drawCelebrationAccents(ctx, ap.celebration, time);
-  } else if (effectivePose === 'worried') {
+  } else if (effectivePose === 'worried' && spriteKey !== 'chef_poses/worried') {
     drawWorriedEffects(ctx, facing, time, dh);
   }
 

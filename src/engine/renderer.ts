@@ -301,8 +301,11 @@ export class GameRenderer {
         );
         if (c.speechTimer > 0 && c.speechText) {
           const sx = bPos ? bPos.x : c.x + 18;
-          const sy = (bPos ? bPos.y : c.y - 62) + 42;
-          this.drawSpeechPill(ctx, sx, Math.min(502, sy), c.speechText);
+          const sy =
+            bPos && bPos.y > 96
+              ? bPos.y - 34
+              : Math.min(502, (bPos ? bPos.y : c.y - 62) + 39);
+          this.drawSpeechPill(ctx, sx, sy, c.speechText);
         }
       } else if (c.speechTimer > 0 && c.speechText) {
         const seatDx = c.state === 'eating' ? -7 : 0;
@@ -1004,17 +1007,17 @@ export class GameRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText('?', badgeX, badgeY + 0.6);
 
-    // Jewel-like beveled patience bar right below bubble
-    ctx.fillStyle = 'rgba(43, 27, 23, 0.34)';
+    // Jewel-like beveled patience bar right below bubble (soft warm frame & light track)
+    ctx.fillStyle = 'rgba(43, 27, 23, 0.22)';
     ctx.beginPath();
     ctx.roundRect(-22.5, 24.8, 45, 7.5, 3.75);
     ctx.fill();
-    ctx.fillStyle = VISUAL_BIBLE.outline;
+    ctx.fillStyle = '#6B4226';
     ctx.beginPath();
     ctx.roundRect(-22.5, 23, 45, 7.5, 3.75);
     ctx.fill();
-    // Recessed inner dark track
-    ctx.fillStyle = '#3E2318';
+    // Recessed warm cream empty track
+    ctx.fillStyle = '#EAD7BC';
     ctx.beginPath();
     ctx.roundRect(-20.8, 24.5, 41.6, 4.5, 2.25);
     ctx.fill();
@@ -1238,7 +1241,7 @@ export class GameRenderer {
 
   private drawSpeechPill(ctx: CanvasRenderingContext2D, x: number, y: number, txt: string): void {
     ctx.save();
-    ctx.font = '700 11px Nunito, sans-serif';
+    ctx.font = '600 11px Fredoka, Quicksand, Nunito, sans-serif';
     let w = this.speechWidthCache.get(txt);
     if (w === undefined) {
       w = ctx.measureText(txt).width + 16;
@@ -1247,31 +1250,27 @@ export class GameRenderer {
     }
     const cx = Math.max(w / 2 + 6, Math.min(VISUAL_BIBLE.worldWidth - w / 2 - 6, x));
     // Soft warm drop shadow
-    ctx.fillStyle = 'rgba(43, 27, 23, 0.25)';
+    ctx.fillStyle = 'rgba(64, 34, 16, 0.14)';
     ctx.beginPath();
-    ctx.roundRect(cx - w / 2, y - 9.2, w, 20.5, 10.25);
+    ctx.roundRect(cx - w / 2, y - 9.2, w, 18.5, 9.25);
     ctx.fill();
-    // Cream pill body
-    ctx.fillStyle = '#FFFDF5';
-    ctx.strokeStyle = VISUAL_BIBLE.outline;
-    ctx.lineWidth = 2;
+    // Soft translucent cream pill body + subtle caramel rim
+    ctx.fillStyle = 'rgba(255, 252, 244, 0.92)';
+    ctx.strokeStyle = 'rgba(130, 78, 44, 0.52)';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.roundRect(cx - w / 2, y - 12, w, 20, 10);
-    ctx.fill();
-    // Subtle lower warm cream bevel inside outline
-    ctx.fillStyle = '#F5E7CE';
-    ctx.beginPath();
-    ctx.roundRect(cx - w / 2 + 2, y + 3.5, w - 4, 3.5, 2);
-    ctx.fill();
-    // Crisp top specular highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.beginPath();
-    ctx.roundRect(cx - w / 2 + 4, y - 10.4, w - 8, 2.2, 1.1);
+    ctx.roundRect(cx - w / 2, y - 11, w, 18, 9);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#2B1B17';
+    // Subtle lower warm cream tint (no stroke!)
+    ctx.fillStyle = 'rgba(245, 231, 206, 0.65)';
+    ctx.beginPath();
+    ctx.roundRect(cx - w / 2 + 2, y + 2.5, w - 4, 3.2, 1.6);
+    ctx.fill();
+    ctx.fillStyle = '#4A2B18';
     ctx.textAlign = 'center';
-    ctx.fillText(txt, cx, y + 2);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(txt, cx, y - 1.6);
     ctx.restore();
   }
 

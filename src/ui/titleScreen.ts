@@ -2,8 +2,7 @@ import { drawChef } from '../art/chefRenderer';
 import { drawPet } from '../art/petRenderer';
 import { audio } from '../core/audio';
 import { persistSave } from '../core/save';
-import { AnimalId, DifficultyMode, GraphicsQuality, SaveData } from '../core/types';
-import { CUSTOMERS } from '../data/customers';
+import { DifficultyMode, GraphicsQuality, SaveData } from '../core/types';
 import { HAIR_COLORS, HAIR_STYLES, OUTFIT_COLORS, SKIN_TONES } from '../data/customization';
 import { getRestaurantDisplayName, RESTAURANT_ORDER } from '../data/restaurants';
 
@@ -36,6 +35,9 @@ export class TitleScreen {
   ): void {
     this.stop();
     const isNew = !save.initialized;
+    if (isNew) {
+      save.equippedPet = 'clara';
+    }
     const safePlayerName = escapeHtml(save.playerName);
     const displayRestName = getRestaurantDisplayName('diner', save);
     const safeRestName = escapeHtml(displayRestName);
@@ -69,6 +71,7 @@ export class TitleScreen {
                   <div class="chef-preview-meta">
                     <strong class="font-title" id="title-preview-name">${safePlayerName}</strong>
                     <small id="title-preview-rest">Dona do ${safeRestName}</small>
+                    ${save.equippedPet === 'clara' ? '<small class="title-pet-note">🐾 Companheira: Clara</small>' : ''}
                     ${
                       isNew
                         ? `<button type="button" class="btn-wood btn-title-random" id="title-random-btn">🎲 Sortear Visual</button>`
@@ -123,8 +126,7 @@ export class TitleScreen {
                       <div class="title-style-row" id="title-hairstyle-row"></div>
                     </div>
                     <div class="title-custom-section">
-                      <div class="title-custom-label">Animal Favorito &amp; Controle</div>
-                      <div class="title-style-row" id="title-animal-row"></div>
+                      <div class="title-custom-label">Modo de Controle</div>
                       <div class="title-style-row" style="margin-top:4px">
                         <button type="button" class="tab-pill title-compact-pill ${save.controlMode === 'walk' ? 'active' : ''}" data-ctrl="walk">👟 Andar Rápido</button>
                         <button type="button" class="tab-pill title-compact-pill ${save.controlMode === 'teleport' ? 'active' : ''}" data-ctrl="teleport">⚡ Teleporte Direto</button>
@@ -233,21 +235,6 @@ export class TitleScreen {
         if (freeHairStyles.length > 0) save.chef.hairStyle = pickRandom(freeHairStyles).id;
         if (OUTFIT_COLORS.length > 0) save.chef.outfitColor = pickRandom(OUTFIT_COLORS).id;
         syncTitleSelections();
-      });
-
-      const animalRow = this.root.querySelector('#title-animal-row')!;
-      CUSTOMERS.slice(0, 4).forEach((c) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = `tab-pill title-compact-pill ${save.favoriteAnimal === c.id ? 'active' : ''}`;
-        b.textContent = c.name;
-        b.onclick = () => {
-          audio.tap();
-          save.favoriteAnimal = c.id as AnimalId;
-          animalRow.querySelectorAll('.tab-pill').forEach((el) => el.classList.remove('active'));
-          b.classList.add('active');
-        };
-        animalRow.appendChild(b);
       });
 
       this.root.querySelectorAll('[data-ctrl]').forEach((btn) => {

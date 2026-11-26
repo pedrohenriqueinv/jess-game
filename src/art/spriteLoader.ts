@@ -169,6 +169,7 @@ export const ALL_SPRITE_PATHS: string[] = [
   'chef_poses/idle',
   'chef_poses/walking',
   'chef_poses/celebrating',
+  'chef_poses/worried',
   // Official Chef skins (plate-free, steam-free, shadow-free, feet-centered)
   'chef_skins/diner',
   'chef_skins/retro',
@@ -256,6 +257,7 @@ const CORE_CANVAS_SPRITES: readonly string[] = [
   'chef_poses/idle',
   'chef_poses/walking',
   'chef_poses/celebrating',
+  'chef_poses/worried',
   'chef_skins/diner',
   // In-canvas status badges
   'ui/ui_prep',
