@@ -1,0 +1,477 @@
+import {
+  AccessoryId,
+  AnimalId,
+  ChefAppearance,
+  CookingSpec,
+  CustomerProgress,
+  DifficultyMode,
+  EquipmentState,
+  GraphicsQuality,
+  ItemId,
+  PetId,
+  PrepSpec,
+  RestaurantId,
+  SaveData,
+  StaffRole,
+  StaffState
+} from '../core/types';
+import {
+  ACCESSORY_COSMETICS,
+  CELEBRATION_OPTIONS,
+  EYE_STYLES,
+  HAIR_STYLES,
+  HAT_OPTIONS,
+  OUTFIT_OPTIONS,
+  PATTERN_OPTIONS
+} from '../data/customization';
+import { DECORATIONS } from '../data/decorations';
+import { PREP_CONVERSIONS } from '../data/recipes';
+
+const SAVE_KEY = 'bistro_dos_bichos_save_v1';
+
+const VALID_RESTAURANTS: RestaurantId[] = [
+  'diner',
+  'cafe',
+  'pizzeria',
+  'bakery',
+  'beach',
+  'sushi_bar',
+  'steakhouse',
+  'michelin'
+];
+const VALID_DIFFICULTIES: DifficultyMode[] = ['cozy', 'normal', 'hard', 'extreme'];
+const VALID_GRAPHICS: GraphicsQuality[] = ['high', 'medium', 'low'];
+const VALID_ANIMALS: AnimalId[] = [
+  'cat_orange',
+  'cat_grey',
+  'mouse',
+  'bunny',
+  'duck',
+  'bear',
+  'fox',
+  'dog'
+];
+const VALID_ACCESSORIES: AccessoryId[] = [
+  'double_tray',
+  'fast_shoes',
+  'smart_bell',
+  'welcome_chime',
+  'anti_burn_seal',
+  'magnetic_tray',
+  'turbo_skates',
+  'golden_tip_jar',
+  'irresistible_aroma',
+  'express_cleaner'
+];
+const VALID_COOKING_SPECS: CookingSpec[] = [
+  'none',
+  'four_burner',
+  'griddle',
+  'precision',
+  'turbo_oven',
+  'thermal_oven'
+];
+const VALID_PREP_SPECS: PrepSpec[] = ['none', 'fast_cut', 'prep_assist'];
+const VALID_STAFF_ROLES: StaffRole[] = ['waiter', 'helper', 'dishwasher', 'host', 'subchef', 'manager'];
+const VALID_PETS: PetId[] = [
+  'none',
+  'clara',
+  'mochi',
+  'algodao',
+  'biscoito',
+  'fuba',
+  'luna',
+  'pudim'
+];
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const VALID_HAIR_STYLES = new Set(HAIR_STYLES.map((x) => x.id));
+const VALID_EYE_STYLES = new Set(EYE_STYLES.map((x) => x.id));
+const VALID_HATS = new Set(HAT_OPTIONS.map((x) => x.id));
+const VALID_OUTFITS = new Set(OUTFIT_OPTIONS.map((x) => x.id));
+const VALID_PATTERNS = new Set(PATTERN_OPTIONS.map((x) => x.id));
+const VALID_COSMETIC_ACCS = new Set(ACCESSORY_COSMETICS.map((x) => x.id));
+const VALID_CELEBRATIONS = new Set(CELEBRATION_OPTIONS.map((x) => x.id));
+const VALID_FLOOR_DECOS = new Set(DECORATIONS.filter((d) => d.category === 'floor').map((d) => d.id));
+const VALID_WALL_DECOS = new Set(DECORATIONS.filter((d) => d.category === 'wall').map((d) => d.id));
+const VALID_TABLE_DECOS = new Set(DECORATIONS.filter((d) => d.category === 'table').map((d) => d.id));
+const VALID_CORNER_DECOS = new Set(DECORATIONS.filter((d) => d.category === 'corner').map((d) => d.id));
+
+function sanitizeHexColor(val: unknown, fallback: string): string {
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed : fallback;
+}
+
+function sanitizeOption(val: unknown, allowed: Set<string>, fallback: string): string {
+  return typeof val === 'string' && allowed.has(val) ? val : fallback;
+}
+
+function sanitizeChef(raw: unknown, def: ChefAppearance): ChefAppearance {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...def };
+  const r = raw as Partial<ChefAppearance>;
+  return {
+    skin: sanitizeHexColor(r.skin, def.skin),
+    hairStyle: sanitizeOption(r.hairStyle, VALID_HAIR_STYLES, def.hairStyle),
+    hairColor: sanitizeHexColor(r.hairColor, def.hairColor),
+    eyeStyle: sanitizeOption(r.eyeStyle, VALID_EYE_STYLES, def.eyeStyle),
+    hat: sanitizeOption(r.hat, VALID_HATS, def.hat),
+    outfit: sanitizeOption(r.outfit, VALID_OUTFITS, def.outfit),
+    outfitColor: sanitizeHexColor(r.outfitColor, def.outfitColor),
+    pattern: sanitizeOption(r.pattern, VALID_PATTERNS, def.pattern),
+    accessory: sanitizeOption(r.accessory, VALID_COSMETIC_ACCS, def.accessory),
+    celebration: sanitizeOption(r.celebration, VALID_CELEBRATIONS, def.celebration)
+  };
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(val)));
+}
+
+function sanitizeLevel(val: unknown, fallback: 1 | 2 | 3 = 1): 1 | 2 | 3 {
+  return clampInt(val, 1, 3, fallback) as 1 | 2 | 3;
+}
+
+function sanitizeEquipment(raw: unknown, def: EquipmentState): EquipmentState {
+  if (!raw || typeof raw !== 'object') return { ...def };
+  const r = raw as Partial<EquipmentState>;
+  return {
+    cookingLevel: sanitizeLevel(r.cookingLevel, def.cookingLevel),
+    cookingSpec: VALID_COOKING_SPECS.includes(r.cookingSpec as CookingSpec)
+      ? (r.cookingSpec as CookingSpec)
+      : def.cookingSpec,
+    prepLevel: sanitizeLevel(r.prepLevel, def.prepLevel),
+    prepSpec: VALID_PREP_SPECS.includes(r.prepSpec as PrepSpec)
+      ? (r.prepSpec as PrepSpec)
+      : def.prepSpec,
+    warmingLevel: sanitizeLevel(r.warmingLevel, def.warmingLevel),
+    sinkLevel: sanitizeLevel(r.sinkLevel, def.sinkLevel),
+    fridgeLevel: sanitizeLevel(r.fridgeLevel, def.fridgeLevel)
+  };
+}
+
+function sanitizeStaff(raw: unknown, def: StaffState): StaffState {
+  if (!raw || typeof raw !== 'object') return { ...def };
+  const r = raw as Partial<StaffState>;
+  return {
+    hired: typeof r.hired === 'boolean' ? r.hired : def.hired,
+    level: sanitizeLevel(r.level, def.level),
+    uniformColor: sanitizeHexColor(r.uniformColor, def.uniformColor)
+  };
+}
+
+function sanitizeStringArray(raw: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const unique = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string' && item.length > 0) unique.add(item);
+  }
+  return Array.from(unique);
+}
+
+function sanitizeNumberMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      out[k] = Math.floor(v);
+    }
+  }
+  return out;
+}
+
+function defaultEquipment(): EquipmentState {
+  return {
+    cookingLevel: 1,
+    cookingSpec: 'none',
+    prepLevel: 1,
+    prepSpec: 'none',
+    warmingLevel: 1,
+    sinkLevel: 1,
+    fridgeLevel: 1
+  };
+}
+
+export function createDefaultSave(): SaveData {
+  return {
+    version: 2,
+    initialized: false,
+    playerName: 'Chef Bia',
+    restaurantName: 'Bistrô do Bairro',
+    favoriteAnimal: 'cat_orange',
+    coins: 50,
+    reputation: 0,
+    totalDishesServed: 0,
+    totalTipsEarned: 0,
+    daysCompleted: 0,
+    currentRestaurant: 'diner',
+    unlockedRestaurants: ['diner'],
+    restaurantDays: {
+      diner: 1,
+      cafe: 1,
+      pizzeria: 1,
+      bakery: 1,
+      beach: 1,
+      sushi_bar: 1,
+      steakhouse: 1,
+      michelin: 1
+    },
+    equipment: {
+      diner: defaultEquipment(),
+      cafe: defaultEquipment(),
+      pizzeria: defaultEquipment(),
+      bakery: defaultEquipment(),
+      beach: defaultEquipment(),
+      sushi_bar: defaultEquipment(),
+      steakhouse: defaultEquipment(),
+      michelin: defaultEquipment()
+    },
+    accessories: [],
+    staff: {
+      waiter: { hired: false, level: 1, uniformColor: '#FFFFFF' },
+      helper: { hired: false, level: 1, uniformColor: '#2A9D8F' },
+      dishwasher: { hired: false, level: 1, uniformColor: '#3B82F6' },
+      host: { hired: false, level: 1, uniformColor: '#E63946' },
+      subchef: { hired: false, level: 1, uniformColor: '#F59E0B' },
+      manager: { hired: false, level: 1, uniformColor: '#A855F7' }
+    },
+    helperIngredient: 'raw_tomato',
+    chef: {
+      skin: '#FFE0C4',
+      hairStyle: 'bob',
+      hairColor: '#5C3317',
+      eyeStyle: 'classic',
+      hat: 'straw',
+      outfit: 'apron',
+      outfitColor: '#3B9E5A',
+      pattern: 'solid',
+      accessory: 'none',
+      celebration: 'hearts'
+    },
+    unlockedCosmetics: [
+      'hair:bob',
+      'hair:short',
+      'hair:bun',
+      'eye:classic',
+      'eye:lashes',
+      'hat:straw',
+      'hat:none',
+      'outfit:apron',
+      'pattern:solid',
+      'acc:none',
+      'cel:hearts',
+      'set:starter'
+    ],
+    decorations: {
+      floor: 'floor_default',
+      wall: 'wall_default',
+      table: 'table_default',
+      cornerItems: []
+    },
+    unlockedDecorations: ['floor_default', 'wall_default', 'table_default'],
+    recipeCounts: {},
+    customerProgress: {
+      cat_orange: { visits: 0, chapter: 0 },
+      cat_grey: { visits: 0, chapter: 0 },
+      mouse: { visits: 0, chapter: 0 },
+      bunny: { visits: 0, chapter: 0 },
+      duck: { visits: 0, chapter: 0 },
+      bear: { visits: 0, chapter: 0 },
+      fox: { visits: 0, chapter: 0 },
+      dog: { visits: 0, chapter: 0 }
+    },
+    controlMode: 'walk',
+    difficultyMode: 'normal',
+    graphicsQuality: 'high',
+    soundEnabled: true,
+    musicEnabled: true,
+    vibrationEnabled: true,
+    pinnedGoal: {
+      kind: 'equipment',
+      id: 'cooking_lv2',
+      label: 'Fogão 2 Bocas Vermelho',
+      targetCoins: 120
+    },
+    bestStars: {},
+    claimedAchievements: [],
+    hardDaysCompleted: 0,
+    extremeDaysCompleted: 0,
+    vipsServedTotal: 0,
+    equippedPet: 'clara',
+    unlockedPets: ['none', 'clara']
+  };
+}
+
+export function loadSave(): SaveData {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return createDefaultSave();
+    const raw = window.localStorage.getItem(SAVE_KEY);
+    if (!raw) return createDefaultSave();
+    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return createDefaultSave();
+    }
+
+    const def = createDefaultSave();
+    const current: RestaurantId = VALID_RESTAURANTS.includes(parsed.currentRestaurant as RestaurantId)
+      ? (parsed.currentRestaurant as RestaurantId)
+      : 'diner';
+
+    const unlockedRestaurantsRaw = Array.isArray(parsed.unlockedRestaurants)
+      ? parsed.unlockedRestaurants.filter((r): r is RestaurantId =>
+          VALID_RESTAURANTS.includes(r as RestaurantId)
+        )
+      : [];
+    const unlockedSet = new Set<RestaurantId>(['diner', ...unlockedRestaurantsRaw, current]);
+
+    const restaurantDays = {} as Record<RestaurantId, number>;
+    const equipment = {} as Record<RestaurantId, EquipmentState>;
+    for (const rId of VALID_RESTAURANTS) {
+      restaurantDays[rId] = clampInt(parsed.restaurantDays?.[rId], 1, 9999, def.restaurantDays[rId]);
+      equipment[rId] = sanitizeEquipment(parsed.equipment?.[rId], def.equipment[rId]);
+    }
+
+    const staff = {} as Record<StaffRole, StaffState>;
+    for (const role of VALID_STAFF_ROLES) {
+      staff[role] = sanitizeStaff(parsed.staff?.[role], def.staff[role]);
+    }
+
+    const customerProgress = {} as Record<AnimalId, CustomerProgress>;
+    for (const animal of VALID_ANIMALS) {
+      const rawCp = parsed.customerProgress?.[animal];
+      customerProgress[animal] = {
+        visits: clampInt(rawCp?.visits, 0, 999999, def.customerProgress[animal].visits),
+        chapter: clampInt(rawCp?.chapter, 0, 3, def.customerProgress[animal].chapter) as 0 | 1 | 2 | 3
+      };
+    }
+
+    const accessories = Array.isArray(parsed.accessories)
+      ? Array.from(
+          new Set(
+            parsed.accessories.filter((a): a is AccessoryId =>
+              VALID_ACCESSORIES.includes(a as AccessoryId)
+            )
+          )
+        )
+      : [...def.accessories];
+
+    const rawDeco: Partial<SaveData['decorations']> =
+      parsed.decorations && typeof parsed.decorations === 'object' ? parsed.decorations : {};
+
+    const pinnedGoal =
+      parsed.pinnedGoal === null
+        ? null
+        : parsed.pinnedGoal &&
+            typeof parsed.pinnedGoal === 'object' &&
+            typeof parsed.pinnedGoal.id === 'string' &&
+            typeof parsed.pinnedGoal.label === 'string' &&
+            typeof parsed.pinnedGoal.targetCoins === 'number' &&
+            Number.isFinite(parsed.pinnedGoal.targetCoins)
+          ? {
+              ...parsed.pinnedGoal,
+              targetCoins: Math.max(0, Math.floor(parsed.pinnedGoal.targetCoins))
+            }
+          : def.pinnedGoal;
+
+    return {
+      ...def,
+      version: 2,
+      initialized: typeof parsed.initialized === 'boolean' ? parsed.initialized : def.initialized,
+      playerName:
+        typeof parsed.playerName === 'string' && parsed.playerName.trim()
+          ? parsed.playerName.trim().slice(0, 18)
+          : def.playerName,
+      restaurantName:
+        typeof parsed.restaurantName === 'string' && parsed.restaurantName.trim()
+          ? parsed.restaurantName.trim().slice(0, 22)
+          : def.restaurantName,
+      favoriteAnimal: VALID_ANIMALS.includes(parsed.favoriteAnimal as AnimalId)
+        ? (parsed.favoriteAnimal as AnimalId)
+        : def.favoriteAnimal,
+      coins: clampInt(parsed.coins, 0, 99_999_999, def.coins),
+      reputation: clampInt(parsed.reputation, 0, 99_999_999, def.reputation),
+      totalDishesServed: clampInt(parsed.totalDishesServed, 0, 99_999_999, def.totalDishesServed),
+      totalTipsEarned: clampInt(parsed.totalTipsEarned, 0, 99_999_999, def.totalTipsEarned),
+      daysCompleted: clampInt(parsed.daysCompleted, 0, 999_999, def.daysCompleted),
+      currentRestaurant: current,
+      unlockedRestaurants: Array.from(unlockedSet),
+      restaurantDays,
+      equipment,
+      accessories,
+      staff,
+      helperIngredient:
+        typeof parsed.helperIngredient === 'string' &&
+        Boolean(PREP_CONVERSIONS[parsed.helperIngredient as ItemId])
+          ? parsed.helperIngredient
+          : def.helperIngredient,
+      chef: sanitizeChef(parsed.chef, def.chef),
+      unlockedCosmetics: sanitizeStringArray(parsed.unlockedCosmetics, def.unlockedCosmetics),
+      decorations: {
+        floor: sanitizeOption(rawDeco.floor, VALID_FLOOR_DECOS, def.decorations.floor),
+        wall: sanitizeOption(rawDeco.wall, VALID_WALL_DECOS, def.decorations.wall),
+        table: sanitizeOption(rawDeco.table, VALID_TABLE_DECOS, def.decorations.table),
+        cornerItems: sanitizeStringArray(rawDeco.cornerItems, def.decorations.cornerItems).filter((id) =>
+          VALID_CORNER_DECOS.has(id)
+        )
+      },
+      unlockedDecorations: sanitizeStringArray(parsed.unlockedDecorations, def.unlockedDecorations),
+      recipeCounts: sanitizeNumberMap(parsed.recipeCounts),
+      customerProgress,
+      controlMode: parsed.controlMode === 'teleport' ? 'teleport' : 'walk',
+      difficultyMode: VALID_DIFFICULTIES.includes(parsed.difficultyMode as DifficultyMode)
+        ? (parsed.difficultyMode as DifficultyMode)
+        : def.difficultyMode,
+      graphicsQuality: VALID_GRAPHICS.includes(parsed.graphicsQuality as GraphicsQuality)
+        ? (parsed.graphicsQuality as GraphicsQuality)
+        : def.graphicsQuality,
+      soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : def.soundEnabled,
+      musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : def.musicEnabled,
+      vibrationEnabled:
+        typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : def.vibrationEnabled,
+      pinnedGoal,
+      bestStars: sanitizeNumberMap(parsed.bestStars),
+      claimedAchievements: sanitizeStringArray(parsed.claimedAchievements, []),
+      hardDaysCompleted: clampInt(parsed.hardDaysCompleted, 0, 999_999, 0),
+      extremeDaysCompleted: clampInt(parsed.extremeDaysCompleted, 0, 999_999, 0),
+      vipsServedTotal: clampInt(parsed.vipsServedTotal, 0, 999_999, 0),
+      ...(() => {
+        const rawPets = Array.isArray(parsed.unlockedPets)
+          ? parsed.unlockedPets.filter((p): p is PetId => VALID_PETS.includes(p as PetId))
+          : [];
+        const unlockedSet = new Set<PetId>(['none', 'clara', ...rawPets]);
+        const equippedPet: PetId =
+          typeof parsed.equippedPet === 'string' &&
+          VALID_PETS.includes(parsed.equippedPet as PetId) &&
+          unlockedSet.has(parsed.equippedPet as PetId)
+            ? (parsed.equippedPet as PetId)
+            : def.equippedPet;
+        return {
+          equippedPet,
+          unlockedPets: Array.from(unlockedSet)
+        };
+      })()
+    };
+  } catch {
+    return createDefaultSave();
+  }
+}
+
+export function persistSave(save: SaveData): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  } catch {
+    // ignore storage errors (e.g., iOS Safari Private Browsing or quota exceeded)
+  }
+}
+
+export function resetSave(): SaveData {
+  const fresh = createDefaultSave();
+  persistSave(fresh);
+  return fresh;
+}
+
+export function getRestaurantDay(save: SaveData, id: RestaurantId): number {
+  return save.restaurantDays[id] || 1;
+}
