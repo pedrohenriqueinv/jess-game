@@ -2,12 +2,14 @@ import './styles/main.css';
 import { sprites } from './art/spriteLoader';
 import { audio } from './core/audio';
 import { getRestaurantDay, loadSave, persistSave, resetSave } from './core/save';
-import { DaySummaryResult, GraphicsQuality, ItemId, SaveData } from './core/types';
+import { spotifyPlayer } from './core/spotifyPlayer';
+import { DaySummaryResult, GraphicsQuality, ItemId, MusicSource, SaveData } from './core/types';
 import { getUnlockedRecipesForDay } from './data/recipes';
 import { getRestaurantDisplayName } from './data/restaurants';
 import { buildForecast, GameEngine, HudSnapshot } from './engine/gameEngine';
 import { GameRenderer } from './engine/renderer';
 import { HudView } from './ui/hud';
+import { MusicDock } from './ui/musicDock';
 import { openPasswordGate } from './ui/passwordGate';
 import { hydrateRecipeGuideCanvases, renderBookMode } from './ui/recipeGuide';
 import type { DaySummaryModal } from './ui/daySummary';
@@ -17,6 +19,7 @@ import type { TitleScreen } from './ui/titleScreen';
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud-root') as HTMLElement;
 const overlayRoot = document.getElementById('overlay-root') as HTMLElement;
+const musicDockRoot = document.getElementById('music-dock') as HTMLElement;
 const rotateHint = document.getElementById('rotate-hint') as HTMLElement;
 const dismissRotate = document.getElementById('dismiss-rotate') as HTMLElement;
 
@@ -31,6 +34,54 @@ let resizeScheduled = false;
 let modalEpoch = 0;
 
 const renderer = new GameRenderer(canvas);
+let siteUnlocked = false;
+
+function syncMusicPlayback(triggerPlay = false): void {
+  audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
+  audio.setMusicSource(save.musicSource);
+
+  if (!save.musicEnabled) {
+    spotifyPlayer.pause();
+    audio.stopMusic();
+  } else if (save.musicSource === 'spotify') {
+    audio.stopMusic();
+    if (triggerPlay && siteUnlocked) {
+      spotifyPlayer.play();
+    }
+  } else {
+    spotifyPlayer.pause();
+    if (triggerPlay && siteUnlocked) {
+      audio.startMusic();
+    }
+  }
+
+  if (siteUnlocked) {
+    musicDock.sync(save);
+  }
+}
+
+const musicDock = new MusicDock(musicDockRoot, {
+  onSwitchSource: (nextSource: MusicSource) => {
+    save.musicSource = nextSource;
+    persistSave(save);
+    audio.unlock();
+    audio.tap();
+    syncMusicPlayback(true);
+  },
+  onToggleMusicEnabled: () => {
+    save.musicEnabled = !save.musicEnabled;
+    persistSave(save);
+    audio.unlock();
+    audio.tap();
+    syncMusicPlayback(save.musicEnabled);
+  },
+  onNextRandom: () => {
+    audio.unlock();
+    audio.tap();
+    spotifyPlayer.nextRandom(save.musicEnabled && save.musicSource === 'spotify');
+    musicDock.sync(save);
+  }
+});
 
 let titleScreenPromise: Promise<TitleScreen> | null = null;
 let hubModalPromise: Promise<HubModal> | null = null;
@@ -283,6 +334,9 @@ function openPauseModal(): void {
                   ${save.musicEnabled ? '🎵 Música: ON' : '🎵 Música: OFF'}
                 </button>
               </div>
+              <button class="btn-wood" id="p-mus-src" style="min-height:44px">
+                ${save.musicSource === 'spotify' ? '🎧 Trilha: Playlist Spotify' : '🎹 Trilha: Música do Jogo'}
+              </button>
               <button class="btn-wood btn-danger" id="p-end" style="min-height:44px">🏁 Encerrar Dia Agora</button>
             </div>
           </div>
@@ -324,13 +378,18 @@ function openPauseModal(): void {
     });
     overlayRoot.querySelector('#p-mus')?.addEventListener('click', () => {
       save.musicEnabled = !save.musicEnabled;
-      audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
-      if (save.musicEnabled) {
-        audio.unlock();
-        audio.startMusic();
-      }
+      if (save.musicEnabled) audio.unlock();
       persistSave(save);
       audio.tap();
+      syncMusicPlayback(save.musicEnabled);
+      renderPause();
+    });
+    overlayRoot.querySelector('#p-mus-src')?.addEventListener('click', () => {
+      save.musicSource = save.musicSource === 'spotify' ? 'game' : 'spotify';
+      audio.unlock();
+      persistSave(save);
+      audio.tap();
+      syncMusicPlayback(save.musicEnabled);
       renderPause();
     });
     overlayRoot.querySelector('#p-end')?.addEventListener('click', () => {
@@ -372,14 +431,15 @@ async function openHub(tab: 'open' | 'upgrades' = 'open'): Promise<void> {
     () => {
       save = resetSave();
       renderer.setQuality(save.graphicsQuality || 'high');
-      audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
+      syncMusicPlayback(false);
       hubModal.close();
       void showTitle();
     },
     (q) => {
       renderer.setQuality(q);
       renderStaticFrame();
-    }
+    },
+    () => syncMusicPlayback(save.musicEnabled)
   );
 }
 
@@ -414,7 +474,7 @@ function startShift(): void {
   hud.show();
   audio.unlock();
   audio.setPaused(false);
-  if (save.musicEnabled) audio.startMusic();
+  syncMusicPlayback(true);
   renderer.resize();
   renderer.render(engine);
   startLoop();
@@ -441,8 +501,7 @@ async function showTitle(): Promise<void> {
     save,
     () => {
       audio.unlock();
-      audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
-      if (save.musicEnabled) audio.startMusic();
+      syncMusicPlayback(true);
       void openHub('open');
     },
     (q) => {
@@ -477,6 +536,7 @@ canvas.addEventListener('contextmenu', (e) => {
 function handleAppHide(): void {
   persistSave(save);
   audio.suspendForBackground();
+  spotifyPlayer.handleAppHide();
   stopLoop();
   if (engine && !engine.paused && !engine.shiftEnded) {
     engine.paused = true;
@@ -488,6 +548,9 @@ function handleAppHide(): void {
 
 function handleAppShow(): void {
   audio.resumeFromForeground();
+  if (siteUnlocked) {
+    spotifyPlayer.handleAppShow(save.musicEnabled && save.musicSource === 'spotify');
+  }
   scheduleResize();
   if (engine && !engine.paused && !engine.shiftEnded && !document.hidden) {
     startLoop();
@@ -519,7 +582,11 @@ async function bootstrap(): Promise<void> {
   checkOrientation();
   await sprites.preloadAll();
   audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
+  audio.setMusicSource(save.musicSource);
   await openPasswordGate(overlayRoot);
+  siteUnlocked = true;
+  musicDock.show(save);
+  syncMusicPlayback(save.musicEnabled && save.musicSource === 'spotify');
   await showTitle();
 }
 

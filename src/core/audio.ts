@@ -1,4 +1,4 @@
-import { RestaurantId } from './types';
+import { MusicSource, RestaurantId } from './types';
 
 type MusicTheme = 'cozy_cafe' | 'jazz_bistro' | 'izakaya' | 'upbeat_diner';
 type MusicIntensity = 'normal' | 'rush' | 'overtime';
@@ -93,6 +93,7 @@ class SoundEngine {
   private vibrationEnabled = true;
   private paused = false;
   private inBackground = false;
+  private musicSource: MusicSource = 'game';
   private musicTimer: number | null = null;
   private musicWanted = false;
   private noteIndex = 0;
@@ -148,6 +149,17 @@ class SoundEngine {
     }
   }
 
+  public setMusicSource(source: MusicSource): void {
+    this.musicSource = source;
+    if (source === 'spotify') {
+      this.clearMusicInterval();
+      return;
+    }
+    if (this.musicWanted && this.musicEnabled && !this.paused && !this.inBackground) {
+      this.ensureMusicInterval();
+    }
+  }
+
   public setMusicTheme(restaurantId: RestaurantId): void {
     const next = restaurantToTheme(restaurantId);
     if (this.currentTheme === next) return;
@@ -192,7 +204,7 @@ class SoundEngine {
     this.paused = paused;
     if (paused) {
       this.clearMusicInterval();
-    } else if (this.musicWanted && this.musicEnabled && !this.inBackground) {
+    } else if (this.musicWanted && this.musicEnabled && !this.inBackground && this.musicSource === 'game') {
       this.ensureMusicInterval();
     }
   }
@@ -210,7 +222,7 @@ class SoundEngine {
     if (this.ctx && (this.ctx.state as string) !== 'running') {
       void this.ctx.resume().catch(() => {});
     }
-    if (this.musicWanted && this.musicEnabled && !this.paused) {
+    if (this.musicWanted && this.musicEnabled && !this.paused && this.musicSource === 'game') {
       this.ensureMusicInterval();
     }
   }
@@ -248,7 +260,7 @@ class SoundEngine {
 
   public startMusic(): void {
     this.musicWanted = true;
-    if (!this.musicEnabled || this.paused || this.inBackground) return;
+    if (!this.musicEnabled || this.paused || this.inBackground || this.musicSource !== 'game') return;
     this.ensureMusicInterval();
   }
 
@@ -258,7 +270,7 @@ class SoundEngine {
   }
 
   private ensureMusicInterval(): void {
-    if (this.musicTimer !== null) return;
+    if (this.musicTimer !== null || this.musicSource !== 'game') return;
     const stepMs = this.computeStepMs();
     this.activeIntervalMs = stepMs;
     this.updateMusicFilterCutoff();

@@ -8,6 +8,7 @@ import {
   EquipmentState,
   GraphicsQuality,
   ItemId,
+  MusicSource,
   PetId,
   PrepSpec,
   RestaurantId,
@@ -286,6 +287,7 @@ export function createDefaultSave(): SaveData {
     graphicsQuality: 'high',
     soundEnabled: true,
     musicEnabled: true,
+    musicSource: 'spotify',
     vibrationEnabled: true,
     pinnedGoal: {
       kind: 'equipment',
@@ -427,6 +429,7 @@ export function loadSave(): SaveData {
         : def.graphicsQuality,
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : def.soundEnabled,
       musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : def.musicEnabled,
+      musicSource: (parsed.musicSource === 'game' ? 'game' : 'spotify') as MusicSource,
       vibrationEnabled:
         typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : def.vibrationEnabled,
       pinnedGoal,

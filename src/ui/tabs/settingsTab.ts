@@ -9,7 +9,8 @@ export function renderSettingsTab(
   setConfirmResetArmed: (armed: boolean) => void,
   onResetSave: () => void,
   onQualityChange: ((q: GraphicsQuality) => void) | undefined,
-  refresh: () => void
+  refresh: () => void,
+  onMusicChange?: () => void
 ): void {
   const supportsVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
   const qualOpts: { id: GraphicsQuality; label: string }[] = [
@@ -53,6 +54,9 @@ export function renderSettingsTab(
         <strong class="font-title">Áudio &amp; Vibração</strong>
         <button type="button" class="tab-pill ${save.soundEnabled ? 'active' : ''}" id="set-sfx">🔊 Efeitos: ${save.soundEnabled ? 'Ligado' : 'Desligado'}</button>
         <button type="button" class="tab-pill ${save.musicEnabled ? 'active' : ''}" id="set-mus">🎵 Música: ${save.musicEnabled ? 'Ligada' : 'Desligada'}</button>
+        <button type="button" class="tab-pill active" id="set-mus-src">
+          ${save.musicSource === 'spotify' ? '🎧 Trilha: Playlist Spotify (Aleatória)' : '🎹 Trilha: Música do Jogo'}
+        </button>
         ${
           supportsVibrate
             ? `<button type="button" class="tab-pill ${save.vibrationEnabled ? 'active' : ''}" id="set-vib">📳 Vibração: ${save.vibrationEnabled ? 'Ligada' : 'Desligada'}</button>`
@@ -110,6 +114,19 @@ export function renderSettingsTab(
     if (save.musicEnabled) audio.startMusic();
     audio.tap();
     persistSave(save);
+    onMusicChange?.();
+    refresh();
+  });
+  body.querySelector('#set-mus-src')?.addEventListener('click', () => {
+    save.musicSource = save.musicSource === 'spotify' ? 'game' : 'spotify';
+    audio.setMusicSource(save.musicSource);
+    audio.unlock();
+    if (save.musicEnabled && save.musicSource === 'game') {
+      audio.startMusic();
+    }
+    audio.tap();
+    persistSave(save);
+    onMusicChange?.();
     refresh();
   });
   if (supportsVibrate) {

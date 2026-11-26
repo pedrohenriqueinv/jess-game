@@ -2323,3 +2323,233 @@ h3,
   min-height: 48px;
   font-size: 17px;
 }
+
+/* === MUSIC DOCK (Spotify Playlist Shuffle + Original Game Soundtrack) === */
+.music-dock {
+  position: absolute;
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(6px, env(safe-area-inset-bottom));
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.music-dock.hidden {
+  display: none !important;
+}
+
+.music-dock-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+  max-width: calc(100vw - max(16px, env(safe-area-inset-left) + env(safe-area-inset-right)));
+}
+
+.music-pill-btn,
+.music-icon-btn,
+.music-switch-btn {
+  cursor: pointer;
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--outline);
+  background: linear-gradient(180deg, #fffef8 0%, #f4e2c2 100%);
+  border: 2.5px solid var(--outline);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9), 0 3px 0 #5e2f12,
+    0 6px 14px rgba(24, 12, 6, 0.34);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.music-pill-btn:active,
+.music-icon-btn:active,
+.music-switch-btn:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 0 #5e2f12;
+}
+
+.music-pill-btn.is-open {
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
+}
+
+.music-pill-text {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-icon-btn {
+  min-width: 36px;
+  padding: 5px 9px;
+  justify-content: center;
+}
+
+.music-switch-btn {
+  background: linear-gradient(180deg, #ecfccb 0%, #bef264 100%);
+  white-space: nowrap;
+}
+
+.music-dock-panel {
+  pointer-events: auto;
+  width: min(340px, calc(100vw - max(18px, env(safe-area-inset-left) + env(safe-area-inset-right))));
+  background: linear-gradient(180deg, #fffaf0 0%, var(--cream) 100%);
+  border: 3.5px solid var(--outline);
+  border-radius: 18px;
+  padding: 10px 12px 12px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 14px 32px rgba(20, 10, 5, 0.56);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+/* Keep mounted off-visual instead of display:none so Spotify iframe keeps streaming smoothly */
+.music-dock-panel.is-collapsed {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.music-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  color: var(--outline);
+}
+
+.music-close-btn {
+  min-width: 32px;
+  min-height: 30px;
+  padding: 2px 9px;
+  font-size: 13px;
+}
+
+.music-source-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.music-track-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #f5e6cc;
+  border: 2px solid var(--cream-border);
+  border-radius: 11px;
+  padding: 6px 9px;
+  margin-bottom: 6px;
+}
+
+.music-track-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.music-track-text strong {
+  font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  color: var(--outline);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-track-text small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7c4a26;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-shuffle-badge {
+  flex-shrink: 0;
+  font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #14532d;
+  background: #dcfce7;
+  border: 1.5px solid #16a34a;
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
+.spotify-embed-slot {
+  width: 100%;
+  min-height: 152px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #1f1410;
+  border: 2px solid var(--outline);
+  margin-bottom: 6px;
+}
+
+.spotify-embed-frame iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
+.music-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.music-act-btn {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+.music-act-btn.is-muted {
+  background: linear-gradient(180deg, #fee2e2 0%, #fca5a5 100%);
+  color: #7f1d1d;
+}
+
+.music-open-link {
+  text-decoration: none;
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.music-dock-note,
+.music-game-desc {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: #6b442d;
+}
+
+@media (max-width: 640px) {
+  .music-pill-text {
+    max-width: 110px;
+  }
+}

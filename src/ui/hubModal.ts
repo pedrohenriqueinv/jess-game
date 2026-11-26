@@ -29,6 +29,7 @@ export class HubModal {
   private previewTime = 0;
   private confirmResetArmed = false;
   private onQualityChange?: (q: GraphicsQuality) => void;
+  private onMusicChange?: () => void;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -39,13 +40,15 @@ export class HubModal {
     initialTab: HubTab,
     onStartDay: () => void,
     onResetSave: () => void,
-    onQualityChange?: (q: GraphicsQuality) => void
+    onQualityChange?: (q: GraphicsQuality) => void,
+    onMusicChange?: () => void
   ): void {
     this.activeTab = initialTab;
     this.wardrobePose = 'idle';
     this.bookRestaurant = null;
     this.confirmResetArmed = false;
     this.onQualityChange = onQualityChange;
+    this.onMusicChange = onMusicChange;
     this.render(save, onStartDay, onResetSave, false, true);
   }
 
@@ -261,7 +264,8 @@ export class HubModal {
           },
           onResetSave,
           this.onQualityChange,
-          refreshSameScroll
+          refreshSameScroll,
+          this.onMusicChange
         );
         break;
     }

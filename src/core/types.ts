@@ -1,6 +1,7 @@
 export type ControlMode = 'walk' | 'teleport';
 export type DifficultyMode = 'cozy' | 'normal' | 'hard' | 'extreme';
 export type GraphicsQuality = 'high' | 'medium' | 'low';
+export type MusicSource = 'spotify' | 'game';
 export type RestaurantId =
   | 'diner'
   | 'cafe'
@@ -392,6 +393,7 @@ export interface SaveData {
   graphicsQuality: GraphicsQuality;
   soundEnabled: boolean;
   musicEnabled: boolean;
+  musicSource: MusicSource;
   vibrationEnabled: boolean;
   pinnedGoal: PinnedGoal | null;
   bestStars: Record<string, number>;

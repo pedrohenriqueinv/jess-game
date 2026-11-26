@@ -407,23 +407,55 @@ async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
     }
 
     if (tabId === 'settings') {
-      const dangerInfo = await cdp.evalJson(`(() => {
+      const settingsInfo = await cdp.evalJson(`(() => {
         const btn = document.querySelector('.btn-danger');
+        const musSrc = document.querySelector('#set-mus-src');
         if (!btn) return null;
         const cs = getComputedStyle(btn);
-        return { color: cs.color, bg: cs.backgroundColor, bgImage: cs.backgroundImage };
+        return {
+          color: cs.color,
+          bg: cs.backgroundColor,
+          bgImage: cs.backgroundImage,
+          hasMusSrc: Boolean(musSrc),
+          musSrcText: musSrc?.textContent?.trim() || ''
+        };
       })()`);
-      assert(dangerInfo !== null, `${label}: .btn-danger ausente na aba Configurações`);
+      assert(settingsInfo !== null, `${label}: .btn-danger ausente na aba Configurações`);
       assert(
-        dangerInfo.color === 'rgb(255, 255, 255)' || dangerInfo.color === 'rgb(254, 242, 242)',
-        `${label}: .btn-danger deve usar texto branco de alto contraste (obteve ${dangerInfo.color})`
+        settingsInfo.color === 'rgb(255, 255, 255)' || settingsInfo.color === 'rgb(254, 242, 242)',
+        `${label}: .btn-danger deve usar texto branco de alto contraste (obteve ${settingsInfo.color})`
       );
-      console.log(`  ✓ Configurações .btn-danger alto contraste OK (${dangerInfo.color})`);
+      assert(settingsInfo.hasMusSrc, `${label}: #set-mus-src ausente na aba Configurações`);
+      assert(
+        settingsInfo.musSrcText.includes('Spotify'),
+        `${label}: trilha padrão em #set-mus-src deve ser Spotify (obteve '${settingsInfo.musSrcText}')`
+      );
+      console.log(`  ✓ Configurações .btn-danger (${settingsInfo.color}) + trilha padrão Spotify OK`);
     }
   }
   console.log(`  ✓ Navegação pelas 9 abas do Hub concluída com sucesso`);
 
-  // 4) Shift 1 — HUD Responsiveness + Independent Recipe Book + Pause Recipe Book + 0★ Summary Rule
+  // 4) Shift 1 — Music Dock Toggle + HUD Responsiveness + Independent Recipe Book + Pause Recipe Book
+  const dockReport = await cdp.evalJson(`(() => {
+    const dock = document.getElementById('music-dock');
+    const toggle = document.getElementById('music-dock-toggle');
+    const nextBtn = document.getElementById('music-dock-next');
+    const sw = document.getElementById('music-dock-switch');
+    if (!dock || dock.classList.contains('hidden') || !sw || !toggle) return { ok: false };
+    const initialTitle = toggle.textContent?.trim() || '';
+    nextBtn?.click();
+    const afterShuffle = toggle.textContent?.trim() || '';
+    sw.click();
+    const afterGame = toggle.textContent?.trim() || '';
+    sw.click();
+    const backSpotify = toggle.textContent?.trim() || '';
+    return { ok: true, initialTitle, afterShuffle, afterGame, backSpotify };
+  })()`);
+  assert(dockReport.ok, `${label}: #music-dock ausente ou oculto após login`);
+  assert(dockReport.afterGame.includes('Jogo'), `${label}: alternância para música do jogo falhou (${dockReport.afterGame})`);
+  assert(dockReport.backSpotify.includes('🎧'), `${label}: retorno para playlist Spotify falhou (${dockReport.backSpotify})`);
+  console.log(`  ✓ Music Dock OK (${dockReport.initialTitle} -> ${dockReport.afterGame} -> ${dockReport.backSpotify})`);
+
   const startedShift1 = await cdp.evalJson(`(() => {
     const btn = document.querySelector('#btn-open-shift, #open-start-btn, #hub-start-btn, .modal-footer .btn-green, .hub-body .btn-green');
     if (!btn) return false;
@@ -713,6 +745,12 @@ async function main() {
       networkFailures: []
     };
 
+    const reqUrls = new Map();
+    cdp.on('Network.requestWillBeSent', (p) => {
+      if (p.requestId && p.request?.url) {
+        reqUrls.set(p.requestId, p.request.url);
+      }
+    });
     cdp.on('Runtime.consoleAPICalled', (p) => {
       if (p.type === 'error') {
         const text = (p.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
@@ -724,13 +762,14 @@ async function main() {
       tracker.pageExceptions.push(msg);
     });
     cdp.on('Network.responseReceived', (p) => {
-      if (p.response && p.response.status >= 400) {
+      if (p.response && p.response.status >= 400 && p.response.url?.startsWith(baseUrl)) {
         tracker.httpErrors.push(`${p.response.status} ${p.response.url}`);
       }
     });
     cdp.on('Network.loadingFailed', (p) => {
-      if (!p.canceled) {
-        tracker.networkFailures.push(`${p.errorText || 'failed'} (${p.type || ''})`);
+      const url = reqUrls.get(p.requestId) || '';
+      if (!p.canceled && url.startsWith(baseUrl)) {
+        tracker.networkFailures.push(`${p.errorText || 'failed'} (${url})`);
       }
     });
 
