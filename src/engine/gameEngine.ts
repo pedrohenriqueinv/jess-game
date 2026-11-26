@@ -1,0 +1,1432 @@
+import { audio } from '../core/audio';
+import {
+  AnimalId,
+  AromaWave,
+  BurnerSlot,
+  ChefExpression,
+  ChefPose,
+  ChefTrailDot,
+  CustomerEntity,
+  DayForecast,
+  DaySummaryResult,
+  DifficultyMode,
+  FloatingText,
+  FlyingCoin,
+  ItemId,
+  Particle,
+  PetEntity,
+  PrepSlot,
+  RestaurantDef,
+  RuntimeStation,
+  SaveData,
+  ShiftEventType,
+  StaffEntity,
+  TapRipple
+} from '../core/types';
+import { getBurnerPosition } from '../art/stationRenderer';
+import { CUSTOMERS } from '../data/customers';
+import { INGREDIENTS } from '../data/ingredients';
+import { VISUAL_BIBLE } from '../data/palette';
+import { getUnlockedRecipesForDay, RECIPES } from '../data/recipes';
+import { RESTAURANTS } from '../data/restaurants';
+import {
+  cheerCustomerOnInteract,
+  pickCustomerDialogue,
+  updateCustomersSystem
+} from './customerAI';
+import {
+  buildForecast,
+  calculateDayStars,
+  COIN_GAIN_MULTIPLIER,
+  computeDishCoins,
+  computeManagerIncome,
+  computeTipCoins
+} from './economy';
+import { initPet, onChefTeleportPet, onDishServedPet, updatePet } from './petSystem';
+import { initStaffSystem, updateStaffSystem } from './staffAI';
+import {
+  buildRestaurantAssemblyRules,
+  interactWithStationSystem,
+  PreSortedRule,
+  refreshStationHintsSystem,
+  updateStationsSystem
+} from './stationLogic';
+
+export { buildForecast, COIN_GAIN_MULTIPLIER };
+
+export interface SelectedGuideInfo {
+  customerId: number;
+  customerName: string;
+  animalId: AnimalId;
+  order: ItemId;
+}
+
+export interface HudSnapshot {
+  timeLeft: number;
+  totalTime: number;
+  dayCoins: number;
+  dayTips: number;
+  dishesServed: number;
+  expectedCustomers: number;
+  combo: number;
+  holding: ItemId[];
+  tutorialHint: string;
+  actionFeedback: string;
+  isRush: boolean;
+  selectedGuide: SelectedGuideInfo | null;
+  kitchenItems: ItemId[];
+  difficultyMode: DifficultyMode;
+  shiftEvent: ShiftEventType;
+  shiftEventTitle?: string;
+  isOvertime: boolean;
+  overtimeDishes: number;
+  maxCarry: number;
+}
+
+export interface ActionTarget {
+  kind: 'station' | 'table';
+  id: string;
+  targetX: number;
+  targetY: number;
+  burnerIndex?: number;
+}
+
+const DAY_DURATION = 135; // 2m15s per shift
+const PASS_DOOR_X_KITCHEN = 516;
+const PASS_DOOR_X_DINING = 414;
+const PASS_DOOR_Y = 290;
+
+export class GameEngine {
+  public save: SaveData;
+  public rest: RestaurantDef;
+  public forecast: DayForecast;
+
+  public stations: RuntimeStation[] = [];
+  public customers: CustomerEntity[] = [];
+  public staffEntities: StaffEntity[] = [];
+  public pet: PetEntity | null = null;
+  public dirtyTables = new Set<string>();
+  public particles: Particle[] = [];
+  public floatingTexts: FloatingText[] = [];
+  public tapRipples: TapRipple[] = [];
+
+  public chefX = 650;
+  public chefY = 290;
+  public chefFacing: 1 | -1 = -1;
+  public chefPose: ChefPose = 'idle';
+  public chefWaypoints: { x: number; y: number }[] = [];
+  public chefActionTimer = 0;
+  public chefCelebrationTimer = 0;
+  public holding: ItemId[] = [];
+  public pendingTarget: ActionTarget | null = null;
+  public queuedTarget: ActionTarget | null = null;
+
+  public paused = false;
+  public shiftEnded = false;
+  public dayDuration = DAY_DURATION;
+  public timeElapsed = 0;
+  public simTime = 0;
+  public dayCoins = 0;
+  public dayTips = 0;
+  public dishesServed = 0;
+  public customersLost = 0;
+  public burntCount = 0;
+  public combo = 0;
+  public comboTimer = 0;
+  public actionFeedback = '';
+  public actionFeedbackTimer = 0;
+  public selectedGuideCustomerId: number | null = null;
+
+  public chefExpression: ChefExpression = 'neutral';
+  public isOvertimeBonus = false;
+  public overtimeDishes = 0;
+  public vipsServed = 0;
+  public screenShakeTimer = 0;
+  public screenShakeIntensity = 0;
+  public flyingCoins: FlyingCoin[] = [];
+  public aromaWaves: AromaWave[] = [];
+  public chefTrail: ChefTrailDot[] = [];
+
+  public spawnTimer = 1.5;
+  public spawnedCount = 0;
+  public nextCustomerId = 1;
+  public burnAlertCooldown = 0;
+  public hintsDirty = true;
+  public restRulesDesc: PreSortedRule[];
+  public restRulesAsc: PreSortedRule[];
+  public smartBellWarned = new WeakSet<BurnerSlot>();
+  public ambientSpeechCooldown = 4.0;
+  public cheeredCustomerIds = new Set<number>();
+
+  private trailSpawnTimer = 0;
+  private lastHudKey = '';
+  private lastMusicIntensity: 'normal' | 'rush' | 'overtime' = 'normal';
+
+  private onDayEnd: (result: DaySummaryResult) => void;
+  private onHudUpdate: (snap: HudSnapshot) => void;
+
+  public get difficultyMode(): DifficultyMode {
+    return this.forecast.difficultyMode;
+  }
+
+  constructor(
+    save: SaveData,
+    forecast: DayForecast,
+    onHudUpdate: (snap: HudSnapshot) => void,
+    onDayEnd: (result: DaySummaryResult) => void
+  ) {
+    this.save = save;
+    this.forecast = forecast;
+    this.rest = RESTAURANTS[forecast.restaurantId];
+    this.onHudUpdate = onHudUpdate;
+    this.onDayEnd = onDayEnd;
+
+    const scopedRules = buildRestaurantAssemblyRules(this.rest);
+    this.restRulesDesc = scopedRules.byLenDesc;
+    this.restRulesAsc = scopedRules.byLenAsc;
+
+    // Pre-allocate particle pool (max 75 for RT 2D & mobile performance)
+    for (let i = 0; i < 75; i++) {
+      this.particles.push({
+        active: false,
+        kind: 'sparkle',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 1,
+        size: 5,
+        color: '#FACC15'
+      });
+    }
+
+    // Pre-allocate tap ripple pool
+    for (let i = 0; i < 6; i++) {
+      this.tapRipples.push({
+        active: false,
+        x: 0,
+        y: 0,
+        life: 0,
+        maxLife: 0.28,
+        hit: true
+      });
+    }
+
+    this.initStations();
+    this.initChefPosition();
+    this.staffEntities = initStaffSystem(this.save, this.stations);
+    this.pet = initPet(this.save, this.chefX, this.chefY);
+    this.refreshStationHints();
+    this.hintsDirty = false;
+    audio.setMusicTheme(this.rest.id);
+    audio.setMusicIntensity('normal');
+    this.emitHud(true);
+  }
+
+  private initStations(): void {
+    const eq = this.save.equipment[this.rest.id];
+    const burnerCount = this.getBurnerCount();
+    const prepCount = this.getPrepSlotCount();
+
+    this.stations = this.rest.stations.map((bp) => {
+      const rt: RuntimeStation = {
+        bp,
+        highlightTimer: 0,
+        actionHint: ''
+      };
+      if (bp.type === 'cooking') {
+        const burners: BurnerSlot[] = [];
+        for (let i = 0; i < burnerCount; i++) {
+          burners.push({
+            index: i,
+            state: 'idle',
+            inputItem: null,
+            outputItem: null,
+            progress: 0,
+            burnProgress: 0,
+            cookDuration: 4,
+            burnDuration: 6
+          });
+        }
+        rt.burners = burners;
+      } else if (bp.type === 'prep') {
+        const prepSlots: PrepSlot[] = [];
+        for (let i = 0; i < prepCount; i++) {
+          prepSlots.push({
+            index: i,
+            state: 'idle',
+            inputItem: null,
+            outputItem: null,
+            progress: 0,
+            duration: 1.3
+          });
+        }
+        rt.prepSlots = prepSlots;
+      } else if (bp.type === 'assembly') {
+        rt.assemblyItems = [];
+      } else if (bp.type === 'warming') {
+        rt.warmingItems = [];
+      } else if (bp.type === 'sink') {
+        rt.dirtyCount = 0;
+        rt.washProgress = 0;
+      } else if (bp.type === 'plate_stack') {
+        rt.cleanPlates = 4 + eq.sinkLevel;
+      }
+      return rt;
+    });
+  }
+
+  private initChefPosition(): void {
+    const defaultX = 650;
+    const defaultY = 290;
+    const margin = 16;
+    const collides = this.stations.some(
+      (s) =>
+        defaultX >= s.bp.x - margin &&
+        defaultX <= s.bp.x + s.bp.w + margin &&
+        defaultY >= s.bp.y - margin &&
+        defaultY <= s.bp.y + s.bp.h + margin
+    );
+    if (collides) {
+      this.chefX = 578;
+      this.chefY = 290;
+    } else {
+      this.chefX = defaultX;
+      this.chefY = defaultY;
+    }
+  }
+
+  private getBurnerCount(): number {
+    const eq = this.save.equipment[this.rest.id];
+    if (eq.cookingLevel === 1) return 1;
+    if (eq.cookingLevel === 2) return 2;
+    if (eq.cookingSpec === 'four_burner') return 4;
+    if (eq.cookingSpec === 'griddle' || eq.cookingSpec === 'thermal_oven') return 3;
+    return 2;
+  }
+
+  private getPrepSlotCount(): number {
+    const eq = this.save.equipment[this.rest.id];
+    if (eq.prepLevel === 1) return 1;
+    if (eq.prepLevel === 3 && eq.prepSpec === 'prep_assist') return 3;
+    return 2;
+  }
+
+  public getMaxCarry(): number {
+    if (this.save.accessories.includes('magnetic_tray')) return 3;
+    if (this.save.accessories.includes('double_tray')) return 2;
+    return 1;
+  }
+
+  public hasTurboSkates(): boolean {
+    return this.save.accessories.includes('turbo_skates');
+  }
+
+  public getTimeOfDayRatio(): number {
+    return Math.max(0, Math.min(1, this.timeElapsed / this.dayDuration));
+  }
+
+  public triggerScreenShake(duration: number, intensity: number): void {
+    this.screenShakeTimer = Math.max(this.screenShakeTimer, duration);
+    this.screenShakeIntensity = Math.max(this.screenShakeIntensity, intensity);
+  }
+
+  public getResolvedOrderBubblePositions(): Map<number, { x: number; y: number }> {
+    const waiting = this.customers.filter((c) => c.state === 'waiting');
+    const nodes = waiting.map((c) => ({
+      id: c.id,
+      x: Math.max(38, Math.min(922, c.x + 18)),
+      y: Math.max(58, Math.min(492, c.y - 62))
+    }));
+
+    const minDist = 58;
+    for (let iter = 0; iter < 6; iter++) {
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i];
+          const b = nodes[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < minDist) {
+            const push = (minDist - dist) * 0.52;
+            const nx = dist > 0.01 ? dx / dist : i % 2 === 0 ? 1 : -1;
+            const ny = dist > 0.01 ? dy / dist : 0.35;
+            a.x -= nx * push;
+            a.y -= ny * push;
+            b.x += nx * push;
+            b.y += ny * push;
+          }
+        }
+      }
+      for (const n of nodes) {
+        n.x = Math.max(38, Math.min(922, n.x));
+        n.y = Math.max(58, Math.min(492, n.y));
+      }
+    }
+
+    const map = new Map<number, { x: number; y: number }>();
+    for (const n of nodes) {
+      map.set(n.id, { x: n.x, y: n.y });
+    }
+    return map;
+  }
+
+  public getWarmingCapacity(): number {
+    const eq = this.save.equipment[this.rest.id];
+    return eq.warmingLevel === 1 ? 2 : eq.warmingLevel === 2 ? 3 : 4;
+  }
+
+  public hasSmartBell(): boolean {
+    return this.save.accessories.includes('smart_bell');
+  }
+
+  public flushHud(): void {
+    this.emitHud(true);
+  }
+
+  public closeRecipeGuide(): void {
+    if (this.selectedGuideCustomerId !== null) {
+      this.selectedGuideCustomerId = null;
+      this.emitHud(true);
+    }
+  }
+
+  public getAvailableKitchenItems(): ItemId[] {
+    return this.collectAvailableKitchenItems();
+  }
+
+  private getSelectedGuide(): SelectedGuideInfo | null {
+    if (this.selectedGuideCustomerId === null) return null;
+    const cust = this.customers.find(
+      (c) => c.id === this.selectedGuideCustomerId && c.state === 'waiting'
+    );
+    if (!cust) {
+      this.selectedGuideCustomerId = null;
+      return null;
+    }
+    return {
+      customerId: cust.id,
+      customerName: cust.name,
+      animalId: cust.animalId,
+      order: cust.order
+    };
+  }
+
+  private collectAvailableKitchenItems(): ItemId[] {
+    const items: ItemId[] = [...this.holding];
+    for (const st of this.stations) {
+      if (st.prepSlots) {
+        for (const sl of st.prepSlots) {
+          if (sl.state === 'done' && sl.outputItem) items.push(sl.outputItem);
+        }
+      }
+      if (st.burners) {
+        for (const b of st.burners) {
+          if ((b.state === 'ready' || b.state === 'burning') && b.outputItem) {
+            items.push(b.outputItem);
+          }
+        }
+      }
+      if (st.assemblyItems) {
+        for (const it of st.assemblyItems) items.push(it);
+      }
+      if (st.warmingItems) {
+        for (const it of st.warmingItems) items.push(it);
+      }
+    }
+    return items;
+  }
+
+  private spawnTapRipple(x: number, y: number, hit: boolean): void {
+    let slot = this.tapRipples.find((r) => !r.active);
+    if (!slot) {
+      slot = this.tapRipples[0];
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.life = 0;
+    slot.maxLife = hit ? 0.28 : 0.22;
+    slot.hit = hit;
+  }
+
+  public isRushHour(): boolean {
+    const p = this.timeElapsed / DAY_DURATION;
+    if (this.forecast.difficultyMode === 'extreme' || this.forecast.shiftEvent === 'double_rush') {
+      return (p > 0.25 && p < 0.44) || (p > 0.62 && p < 0.86);
+    }
+    return (p > 0.36 && p < 0.52) || (p > 0.72 && p < 0.88);
+  }
+
+  public handleWorldTap(wx: number, wy: number): void {
+    if (this.paused || this.shiftEnded) return;
+    audio.unlock();
+
+    const bubblePositions = this.getResolvedOrderBubblePositions();
+    const hasMagTray = this.save.accessories.includes('magnetic_tray');
+    const tableReachPad = hasMagTray ? 18 : 0;
+
+    // 0. Check waiting customer order bubbles BEFORE normal table taps (opens/toggles Recipe Guide)
+    let bestBubble: { cust: CustomerEntity; distSq: number } | null = null;
+    for (const c of this.customers) {
+      if (c.state !== 'waiting') continue;
+      if (this.holding.includes(c.order)) continue;
+      const pos = bubblePositions.get(c.id) || {
+        x: Math.max(38, Math.min(VISUAL_BIBLE.worldWidth - 38, c.x + 18)),
+        y: Math.max(58, Math.min(VISUAL_BIBLE.worldHeight - 48, c.y - 62))
+      };
+      const ndx = (wx - pos.x) / 34;
+      const ndy = (wy - (pos.y + 4)) / 32;
+      const distSq = ndx * ndx + ndy * ndy;
+      if (distSq <= 1 && (!bestBubble || distSq < bestBubble.distSq)) {
+        bestBubble = { cust: c, distSq };
+      }
+    }
+    if (bestBubble) {
+      const targetId = bestBubble.cust.id;
+      this.selectedGuideCustomerId = this.selectedGuideCustomerId === targetId ? null : targetId;
+      audio.tap();
+      this.spawnTapRipple(wx, wy, true);
+      this.emitHud(true);
+      return;
+    }
+
+    // 1. Check tables, seated customers, and customer order bubbles
+    let bestTable: { id: string; score: number } | null = null;
+    for (const tb of this.rest.tables) {
+      let bestScore = Infinity;
+
+      const dTable = Math.hypot(wx - tb.x, wy - (tb.y + 2));
+      if (dTable < 60 + tableReachPad) {
+        bestScore = Math.min(bestScore, dTable);
+      }
+
+      const cust = this.customers.find(
+        (c) => c.tableId === tb.id && (c.state === 'waiting' || c.state === 'eating' || c.state === 'entering')
+      );
+      if (cust) {
+        const dBody = Math.hypot(wx - cust.x, wy - (cust.y - 16));
+        if (dBody < 46 + tableReachPad) {
+          bestScore = Math.min(bestScore, dBody * 0.85);
+        }
+        if (cust.state === 'waiting') {
+          const pos = bubblePositions.get(cust.id) || {
+            x: Math.max(38, Math.min(922, cust.x + 18)),
+            y: Math.max(58, Math.min(492, cust.y - 62))
+          };
+          const dBubble = Math.hypot(wx - pos.x, wy - pos.y);
+          if (dBubble < 48 + tableReachPad * 0.5) {
+            bestScore = Math.min(bestScore, dBubble * 0.55);
+          }
+        }
+      }
+
+      if (bestScore < Infinity && (!bestTable || bestScore < bestTable.score)) {
+        bestTable = { id: tb.id, score: bestScore };
+      }
+    }
+
+    // 2. Check stations using distance-to-rect
+    const stationPad = 24;
+    let bestStation: { st: RuntimeStation; edgeDist: number; centerDist: number } | null = null;
+    for (const st of this.stations) {
+      const { bp } = st;
+      const clampedX = Math.max(bp.x, Math.min(wx, bp.x + bp.w));
+      const clampedY = Math.max(bp.y, Math.min(wy, bp.y + bp.h));
+      const edgeDist = Math.hypot(wx - clampedX, wy - clampedY);
+      if (edgeDist <= stationPad) {
+        const centerDist = Math.hypot(wx - (bp.x + bp.w / 2), wy - (bp.y + bp.h / 2));
+        if (
+          !bestStation ||
+          edgeDist < bestStation.edgeDist - 1 ||
+          (Math.abs(edgeDist - bestStation.edgeDist) <= 1 && centerDist < bestStation.centerDist)
+        ) {
+          bestStation = { st, edgeDist, centerDist };
+        }
+      }
+    }
+
+    if (
+      bestTable &&
+      (!bestStation || (bestStation.edgeDist > 0 && bestTable.score < bestStation.edgeDist + 26))
+    ) {
+      const tb = this.rest.tables.find((t) => t.id === bestTable!.id)!;
+      this.spawnTapRipple(wx, wy, true);
+      this.commandGoTo({
+        kind: 'table',
+        id: tb.id,
+        targetX: tb.standX,
+        targetY: tb.standY
+      });
+      return;
+    }
+
+    if (bestStation) {
+      const { st } = bestStation;
+      const { bp } = st;
+      st.highlightTimer = 0.5;
+      this.spawnTapRipple(wx, wy, true);
+
+      let burnerIndex: number | undefined;
+      if (bp.type === 'cooking' && st.burners && st.burners.length > 1) {
+        const eq = this.save.equipment[this.rest.id];
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        for (let i = 0; i < st.burners.length; i++) {
+          const pos = getBurnerPosition(bp, st.burners.length, i, this.rest.id, eq);
+          const d = Math.hypot(wx - pos.x, wy - pos.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx !== -1 && bestDist < 42) {
+          burnerIndex = bestIdx;
+        }
+      }
+
+      this.commandGoTo({
+        kind: 'station',
+        id: bp.id,
+        targetX: bp.standX,
+        targetY: bp.standY,
+        burnerIndex
+      });
+      return;
+    }
+
+    this.spawnTapRipple(wx, wy, false);
+  }
+
+  private commandGoTo(target: ActionTarget): void {
+    audio.tap();
+
+    if (this.save.controlMode === 'teleport') {
+      this.queuedTarget = null;
+      this.pendingTarget = target;
+      this.spawnBurst('poof', this.chefX, this.chefY - 18, '#FDE68A', 6);
+      this.chefFacing = target.targetX >= this.chefX ? 1 : -1;
+      this.chefX = target.targetX;
+      this.chefY = target.targetY;
+      this.chefWaypoints = [];
+      this.spawnBurst('poof', this.chefX, this.chefY - 18, '#FDE68A', 6);
+      onChefTeleportPet(this.pet, this.chefX, this.chefY, this.chefFacing, this.spawnBurst.bind(this));
+      audio.teleport();
+      this.executeTargetAction();
+      return;
+    }
+
+    const isBusy =
+      (this.pendingTarget !== null && this.chefWaypoints.length > 0) || this.chefActionTimer > 0;
+    if (isBusy) {
+      const samePending =
+        this.pendingTarget &&
+        this.pendingTarget.kind === target.kind &&
+        this.pendingTarget.id === target.id &&
+        this.pendingTarget.burnerIndex === target.burnerIndex;
+      if (!samePending) {
+        this.queuedTarget = target;
+      }
+      return;
+    }
+
+    this.queuedTarget = null;
+    this.startMoveTo(target);
+  }
+
+  private startMoveTo(target: ActionTarget): void {
+    this.pendingTarget = target;
+
+    if (Math.hypot(target.targetX - this.chefX, target.targetY - this.chefY) < 6) {
+      this.chefWaypoints = [];
+      this.executeTargetAction();
+      return;
+    }
+
+    const waypoints: { x: number; y: number }[] = [];
+    const onDining = this.chefX < 460;
+    const destDining = target.targetX < 460;
+    if (onDining !== destDining) {
+      if (onDining) {
+        waypoints.push({ x: PASS_DOOR_X_DINING, y: PASS_DOOR_Y });
+        waypoints.push({ x: PASS_DOOR_X_KITCHEN, y: PASS_DOOR_Y });
+      } else {
+        waypoints.push({ x: PASS_DOOR_X_KITCHEN, y: PASS_DOOR_Y });
+        waypoints.push({ x: PASS_DOOR_X_DINING, y: PASS_DOOR_Y });
+      }
+    }
+    waypoints.push({ x: target.targetX, y: target.targetY });
+    this.chefWaypoints = waypoints;
+  }
+
+  private consumeQueuedTargetIfReady(): void {
+    if (
+      this.queuedTarget &&
+      this.chefActionTimer <= 0 &&
+      this.pendingTarget === null &&
+      this.chefWaypoints.length === 0
+    ) {
+      const next = this.queuedTarget;
+      this.queuedTarget = null;
+      this.startMoveTo(next);
+    }
+  }
+
+  public update(dt: number): void {
+    if (this.paused || this.shiftEnded) return;
+    this.simTime += dt;
+    this.timeElapsed += dt;
+
+    if (this.actionFeedbackTimer > 0) this.actionFeedbackTimer -= dt;
+    if (this.screenShakeTimer > 0) {
+      this.screenShakeTimer = Math.max(0, this.screenShakeTimer - dt);
+      if (this.screenShakeTimer === 0) this.screenShakeIntensity = 0;
+    }
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+    if (this.burnAlertCooldown > 0) this.burnAlertCooldown -= dt;
+
+    this.updateChefMovement(dt);
+    updatePet(this.pet, this.chefX, this.chefY, this.chefFacing, dt);
+    updateStationsSystem(this, dt);
+    updateCustomersSystem(this, dt);
+    updateStaffSystem(this, dt);
+    this.updateParticles(dt);
+    this.updateChefExpression();
+    if (this.hintsDirty) {
+      this.refreshStationHints();
+      this.hintsDirty = false;
+    }
+
+    const nextIntensity: 'normal' | 'rush' | 'overtime' = this.isOvertimeBonus
+      ? 'overtime'
+      : this.isRushHour()
+        ? 'rush'
+        : 'normal';
+    if (nextIntensity !== this.lastMusicIntensity) {
+      this.lastMusicIntensity = nextIntensity;
+      audio.setMusicIntensity(nextIntensity);
+    }
+
+    if (this.timeElapsed >= DAY_DURATION) {
+      this.finishDay();
+    } else {
+      this.emitHud();
+    }
+  }
+
+  private updateChefMovement(dt: number): void {
+    if (this.chefCelebrationTimer > 0) {
+      this.chefCelebrationTimer -= dt;
+    }
+    if (this.chefActionTimer > 0) {
+      this.chefActionTimer -= dt;
+      if (this.chefActionTimer <= 0) {
+        this.chefActionTimer = 0;
+        if (this.queuedTarget && this.pendingTarget === null) {
+          this.consumeQueuedTargetIfReady();
+        } else if (this.chefWaypoints.length === 0) {
+          this.chefPose = 'idle';
+        }
+      }
+      return;
+    }
+
+    if (this.chefWaypoints.length > 0) {
+      const next = this.chefWaypoints[0];
+      const dx = next.x - this.chefX;
+      const dy = next.y - this.chefY;
+      const dist = Math.hypot(dx, dy);
+
+      const eq = this.save.equipment[this.rest.id];
+      let speed = 295;
+      if (this.save.accessories.includes('fast_shoes')) speed *= 1.3;
+      if (this.hasTurboSkates()) speed *= 1.25;
+      if (eq.fridgeLevel >= 2) speed *= 1.15;
+
+      if (dist <= speed * dt) {
+        this.chefX = next.x;
+        this.chefY = next.y;
+        this.chefWaypoints.shift();
+        if (this.chefWaypoints.length === 0) {
+          this.chefPose = 'idle';
+          this.executeTargetAction();
+          this.consumeQueuedTargetIfReady();
+        }
+      } else {
+        this.chefX += (dx / dist) * speed * dt;
+        this.chefY += (dy / dist) * speed * dt;
+        if (Math.abs(dx) > 2) this.chefFacing = dx > 0 ? 1 : -1;
+        this.chefPose = 'walking';
+        if (this.hasTurboSkates()) {
+          this.trailSpawnTimer -= dt;
+          if (this.trailSpawnTimer <= 0) {
+            this.trailSpawnTimer = 0.055;
+            this.chefTrail.push({
+              x: this.chefX,
+              y: this.chefY - 6,
+              life: 0,
+              maxLife: 0.35,
+              color: '#38BDF8'
+            });
+          }
+        }
+      }
+    } else {
+      if (this.queuedTarget && this.pendingTarget === null) {
+        this.consumeQueuedTargetIfReady();
+        return;
+      }
+      const anyBurning = this.stations.some((s) =>
+        s.burners?.some((b) => b.state === 'burning')
+      );
+      if (this.chefCelebrationTimer > 0) {
+        this.chefPose = 'celebrating';
+      } else if (anyBurning) {
+        this.chefPose = 'worried';
+      } else {
+        this.chefPose = 'idle';
+      }
+    }
+  }
+
+  private updateChefExpression(): void {
+    const anyBurning = this.stations.some((s) =>
+      s.burners?.some((b) => b.state === 'burning')
+    );
+    if (anyBurning) {
+      this.chefExpression = 'scared';
+    } else if (
+      this.combo >= 2 ||
+      this.chefCelebrationTimer > 0 ||
+      this.chefPose === 'celebrating'
+    ) {
+      this.chefExpression = 'happy';
+    } else if (
+      this.chefPose === 'chopping' ||
+      this.chefPose === 'stirring' ||
+      this.chefPose === 'washing'
+    ) {
+      this.chefExpression = 'focused';
+    } else {
+      this.chefExpression = 'neutral';
+    }
+  }
+
+  private executeTargetAction(): void {
+    if (!this.pendingTarget) return;
+    const target = this.pendingTarget;
+    this.pendingTarget = null;
+
+    if (target.kind === 'table') {
+      this.interactWithTable(target.id);
+      this.hintsDirty = true;
+      return;
+    }
+    const st = this.stations.find((s) => s.bp.id === target.id);
+    if (st) {
+      interactWithStationSystem(this, st, target.burnerIndex);
+      this.hintsDirty = true;
+    }
+  }
+
+  private interactWithTable(tableId: string): void {
+    const waitingCust = this.customers.find(
+      (c) => c.tableId === tableId && c.state === 'waiting'
+    );
+    if (waitingCust) {
+      const idx = this.holding.indexOf(waitingCust.order);
+      if (idx !== -1) {
+        this.holding.splice(idx, 1);
+        this.chefPose = 'serving';
+        this.chefActionTimer = 0.35;
+        this.serveCustomer(waitingCust, false);
+        return;
+      }
+      const hasWrongDish = this.holding.some((it) => Boolean(INGREDIENTS[it]?.isDish));
+      if (hasWrongDish) {
+        waitingCust.speechText =
+          pickCustomerDialogue(waitingCust.animalId, 'wrongDish') ||
+          'Ops, esse não é meu pedido!';
+        waitingCust.speechTimer = 2.0;
+        waitingCust.reactionKind = 'impatient';
+        waitingCust.reactionTimer = 1.2;
+        audio.tap();
+        this.setFeedback(
+          `${waitingCust.name} pediu ${INGREDIENTS[waitingCust.order]?.name}!`
+        );
+        return;
+      }
+      const cheered = cheerCustomerOnInteract(this, waitingCust);
+      if (cheered) {
+        this.setFeedback(
+          `${waitingCust.name} sorriu! Pediu ${INGREDIENTS[waitingCust.order]?.name}.`
+        );
+      } else {
+        this.setFeedback(`Esse cliente pediu ${INGREDIENTS[waitingCust.order]?.name}!`);
+      }
+      return;
+    }
+
+    if (this.dirtyTables.has(tableId)) {
+      if (this.holding.length < this.getMaxCarry()) {
+        this.dirtyTables.delete(tableId);
+        this.holding.push('dirty_plate');
+        if (this.save.accessories.includes('express_cleaner')) {
+          const tb = this.rest.tables.find((t) => t.id === tableId);
+          if (tb) {
+            this.spawnBurst('splash', tb.x, tb.y - 10, '#38BDF8', 5);
+          }
+        }
+        if (!this.customers.some((c) => c.state === 'waiting' || c.state === 'entering')) {
+          this.spawnTimer = Math.min(this.spawnTimer, 1.4);
+        }
+        audio.pick();
+        this.setFeedback('Prato sujo recolhido! Leve para a pia.');
+      } else {
+        this.setFeedback('Mãos cheias! Apoie algo no balcão antes.');
+      }
+      return;
+    }
+
+    const eatingCust = this.customers.find(
+      (c) => c.tableId === tableId && c.state === 'eating'
+    );
+    if (eatingCust && cheerCustomerOnInteract(this, eatingCust)) {
+      this.setFeedback(`${eatingCust.name} está adorando a refeição!`);
+    }
+  }
+
+  public serveCustomer(cust: CustomerEntity, byWaiter: boolean): void {
+    const servedItem = cust.order;
+    const recipe = RECIPES[servedItem];
+    const eq = this.save.equipment[this.rest.id];
+    const diff = this.forecast.difficultyMode;
+    const basePrice = recipe ? recipe.price : 20;
+    const earned = computeDishCoins(
+      basePrice,
+      this.rest.baseIncomeMultiplier,
+      eq.fridgeLevel,
+      this.forecast.isFestival,
+      diff,
+      Boolean(cust.isVip)
+    );
+
+    const patienceRatio = cust.patience / Math.max(1, cust.maxPatience);
+    this.combo = Math.min(8, this.combo + 1);
+    this.comboTimer = this.save.accessories.includes('golden_tip_jar') ? 21 : 14;
+    const tip = computeTipCoins({
+      patienceRatio,
+      combo: this.combo,
+      difficultyMode: diff,
+      isRegularSpecial: cust.isRegularSpecial,
+      isVip: Boolean(cust.isVip),
+      isOvertimeBonus: Boolean(cust.isOvertimeBonus),
+      warmingLevel: eq.warmingLevel,
+      byWaiter,
+      waiterLevel: this.save.staff.waiter.level,
+      hostHired: this.save.staff.host.hired,
+      hostLevel: this.save.staff.host.level,
+      hasGoldenTipJar: this.save.accessories.includes('golden_tip_jar')
+    });
+
+    this.dayCoins += earned;
+    this.dayTips += tip;
+    this.dishesServed++;
+    if (cust.isOvertimeBonus) this.overtimeDishes++;
+    this.save.recipeCounts[servedItem] = (this.save.recipeCounts[servedItem] || 0) + 1;
+
+    if (
+      this.save.accessories.includes('irresistible_aroma') &&
+      this.combo >= 2 &&
+      this.combo % 2 === 0
+    ) {
+      this.aromaWaves.push({
+        x: cust.x,
+        y: cust.y - 14,
+        radius: 18,
+        maxRadius: 240,
+        life: 0,
+        maxLife: 0.9
+      });
+      for (const other of this.customers) {
+        if (other.state === 'waiting') {
+          other.patience = Math.min(other.maxPatience, other.patience + other.maxPatience * 0.15);
+          if (other.patience / Math.max(1, other.maxPatience) >= 0.35 && other.reactionKind === 'impatient') {
+            other.reactionKind = undefined;
+            other.reactionTimer = 0;
+          }
+        }
+      }
+      audio.aromaWave();
+      this.spawnBurst('aroma', cust.x, cust.y - 24, '#F9A8D4', 6);
+    }
+
+    if (servedItem === 'dish_flambe_dessert' || servedItem === 'dish_creme_brulee') {
+      audio.flambe();
+      this.spawnBurst('glow', cust.x, cust.y - 28, '#FBBF24', 5);
+    }
+
+    if (this.combo >= 4) {
+      audio.comboMilestone();
+      this.triggerScreenShake(0.12, 2.2);
+    }
+
+    this.flyingCoins.push({
+      x: cust.x,
+      y: cust.y - 28,
+      startX: cust.x,
+      startY: cust.y - 28,
+      targetX: 230,
+      targetY: 26,
+      progress: 0,
+      duration: 0.65,
+      amount: earned + tip
+    });
+
+    if (this.selectedGuideCustomerId === cust.id) {
+      this.selectedGuideCustomerId = null;
+    }
+
+    if (!byWaiter) {
+      this.chefCelebrationTimer = 0.7;
+    }
+    onDishServedPet(this.pet);
+
+    audio.coin();
+    this.spawnCelebrationBurst(cust.x, cust.y - 34);
+    this.addFloat(cust.x, cust.y - 45, `+${earned + tip}`, cust.isVip ? '#38BDF8' : '#FACC15');
+
+    if (cust.secondOrder) {
+      cust.order = cust.secondOrder;
+      cust.secondOrder = undefined;
+      cust.patience = Math.max(cust.patience, cust.maxPatience * 0.72);
+      cust.speechText = 'Mais um, por favor!';
+      cust.speechTimer = 1.9;
+      cust.reactionKind = 'happy';
+      cust.reactionTimer = 1.2;
+      this.setFeedback(`1º prato entregue! +${earned} — ${cust.name} pediu a 2ª etapa!`);
+      return;
+    }
+
+    if (cust.isVip) this.vipsServed++;
+
+    const cp = this.save.customerProgress[cust.animalId];
+    if (cp) cp.visits++;
+
+    cust.state = 'eating';
+    cust.eatTimer = 2.8;
+    cust.reactionKind = 'happy';
+    cust.reactionTimer = 1.6;
+    cust.speechText = cust.isVip
+      ? 'Sublime! ★'
+      : cust.isRegularSpecial
+        ? pickCustomerDialogue(cust.animalId, 'favoriteServed') || 'Meu favorito! ♥'
+        : pickCustomerDialogue(cust.animalId, 'served') || 'Delícia! ♥';
+    cust.speechTimer = 2.0;
+
+    this.setFeedback(
+      this.combo >= 3
+        ? `Combo x${this.combo}! +${earned} (+${tip} gorjeta)`
+        : cust.isVip
+          ? `VIP atendido! +${earned} (+${tip} gorjeta)`
+          : `Pedido entregue! +${earned} (+${tip} gorjeta)`
+    );
+  }
+
+  private refreshStationHints(): void {
+    refreshStationHintsSystem(this);
+  }
+
+  private spawnCelebrationBurst(x: number, y: number): void {
+    const cel = this.save.chef.celebration;
+    if (cel === 'neon_sparks') {
+      const neon = ['#EC4899', '#06B6D4', '#A855F7', '#F472B6'];
+      for (let i = 0; i < 8; i++) {
+        this.spawnBurst('spark', x, y, neon[i % neon.length], 1);
+      }
+      this.spawnBurst('glow', x, y, '#06B6D4', 3);
+      return;
+    }
+    if (cel === 'gold_flambe') {
+      const gold = ['#FBBF24', '#F59E0B', '#FEF08A', '#FB7185'];
+      for (let i = 0; i < 7; i++) {
+        this.spawnBurst('glow', x, y, gold[i % gold.length], 1);
+      }
+      this.spawnBurst('sparkle', x, y, '#FACC15', 5);
+      return;
+    }
+    if (cel === 'rainbow') {
+      const rainbow = ['#EF4444', '#FB923C', '#FACC15', '#22C55E', '#38BDF8', '#A855F7', '#EC4899'];
+      for (let i = 0; i < 6; i++) {
+        this.spawnBurst('sparkle', x, y, rainbow[i % rainbow.length], 1);
+      }
+      for (let i = 0; i < 4; i++) {
+        this.spawnBurst('heart', x, y, rainbow[(i * 2 + 1) % rainbow.length], 1);
+      }
+      for (let i = 0; i < 6; i++) {
+        this.spawnBurst('confetti', x, y, rainbow[(i + 2) % rainbow.length], 1);
+      }
+      return;
+    }
+    if (cel === 'sparkles') {
+      const palette = ['#FACC15', '#FEF08A', '#38BDF8'];
+      for (let i = 0; i < 8; i++) {
+        this.spawnBurst('sparkle', x, y, palette[i % palette.length], 1);
+      }
+      return;
+    }
+    if (cel === 'confetti') {
+      const palette = ['#FACC15', '#EC4899', '#38BDF8', '#22C55E', '#FB923C'];
+      for (let i = 0; i < 10; i++) {
+        this.spawnBurst('confetti', x, y, palette[i % palette.length], 1);
+      }
+      return;
+    }
+    if (cel === 'sakura_petals_fx') {
+      const petals = ['#F9A8D4', '#F472B6', '#FBCFE8', '#FDF2F8'];
+      for (let i = 0; i < 8; i++) {
+        this.spawnBurst('confetti', x, y, petals[i % petals.length], 1);
+      }
+      this.spawnBurst('glow', x, y, '#F472B6', 3);
+      return;
+    }
+    if (cel === 'paw_stamps') {
+      const goldPaws = ['#FACC15', '#F59E0B', '#FDE68A', '#D97706'];
+      for (let i = 0; i < 6; i++) {
+        this.spawnBurst('sparkle', x, y, goldPaws[i % goldPaws.length], 1);
+      }
+      this.spawnBurst('heart', x, y, '#F59E0B', 3);
+      this.spawnBurst('glow', x, y, '#FEF08A', 2);
+      return;
+    }
+    if (cel === 'bubble_pop') {
+      const bubbles = ['#38BDF8', '#7DD3FC', '#A5F3FC', '#C4B5FD'];
+      for (let i = 0; i < 6; i++) {
+        this.spawnBurst('aroma', x, y, bubbles[i % bubbles.length], 1);
+      }
+      this.spawnBurst('splash', x, y, '#38BDF8', 4);
+      this.spawnBurst('sparkle', x, y, '#E0F2FE', 3);
+      return;
+    }
+    if (cel === 'star_halo') {
+      const halo = ['#FACC15', '#FEF08A', '#FDE047', '#38BDF8', '#C084FC'];
+      for (let i = 0; i < 6; i++) {
+        this.spawnBurst('spark', x, y, halo[i % halo.length], 1);
+      }
+      this.spawnBurst('sparkle', x, y, '#FACC15', 5);
+      this.spawnBurst('glow', x, y, '#FEF08A', 3);
+      return;
+    }
+    this.spawnBurst('heart', x, y, '#EC4899', 5);
+    this.spawnBurst('heart', x, y, '#FB7185', 2);
+  }
+
+  public spawnBurst(
+    kind: Particle['kind'],
+    x: number,
+    y: number,
+    color: string,
+    count: number
+  ): void {
+    let spawned = 0;
+    for (const p of this.particles) {
+      if (!p.active) {
+        p.active = true;
+        p.kind = kind;
+        p.x = x + (Math.random() - 0.5) * 14;
+        p.y = y + (Math.random() - 0.5) * 10;
+        p.vx = (Math.random() - 0.5) * (kind === 'confetti' ? 95 : 60);
+        p.vy = (kind === 'confetti' ? -45 : -25) - Math.random() * 45;
+        p.life = 0;
+        p.maxLife = kind === 'confetti' ? 0.65 + Math.random() * 0.35 : 0.45 + Math.random() * 0.35;
+        p.size = kind === 'poof' ? 7 : kind === 'confetti' ? 6 : 5;
+        p.color = color;
+        spawned++;
+        if (spawned >= count) break;
+      }
+    }
+  }
+
+  public addFloat(x: number, y: number, text: string, color: string): void {
+    this.floatingTexts.push({ x, y, text, color, life: 0, maxLife: 1.1 });
+  }
+
+  private updateParticles(dt: number): void {
+    for (const p of this.particles) {
+      if (!p.active) continue;
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.active = false;
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.kind === 'confetti') {
+        p.vy += 90 * dt;
+      }
+    }
+    for (const r of this.tapRipples) {
+      if (!r.active) continue;
+      r.life += dt;
+      if (r.life >= r.maxLife) {
+        r.active = false;
+      }
+    }
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const f = this.floatingTexts[i];
+      f.life += dt;
+      f.y -= 28 * dt;
+      if (f.life >= f.maxLife) this.floatingTexts.splice(i, 1);
+    }
+    for (let i = this.flyingCoins.length - 1; i >= 0; i--) {
+      const fc = this.flyingCoins[i];
+      fc.progress += dt / Math.max(0.1, fc.duration);
+      if (fc.progress >= 1) {
+        this.flyingCoins.splice(i, 1);
+        continue;
+      }
+      const t = fc.progress;
+      const ease = 1 - (1 - t) * (1 - t);
+      const arcY = Math.sin(t * Math.PI) * -42;
+      fc.x = fc.startX + (fc.targetX - fc.startX) * ease;
+      fc.y = fc.startY + (fc.targetY - fc.startY) * ease + arcY;
+    }
+    for (let i = this.aromaWaves.length - 1; i >= 0; i--) {
+      const w = this.aromaWaves[i];
+      w.life += dt;
+      if (w.life >= w.maxLife) {
+        this.aromaWaves.splice(i, 1);
+        continue;
+      }
+      w.radius = 18 + (w.maxRadius - 18) * (w.life / w.maxLife);
+    }
+    for (let i = this.chefTrail.length - 1; i >= 0; i--) {
+      const tr = this.chefTrail[i];
+      tr.life += dt;
+      if (tr.life >= tr.maxLife) this.chefTrail.splice(i, 1);
+    }
+  }
+
+  public setFeedback(msg: string): void {
+    this.actionFeedback = msg;
+    this.actionFeedbackTimer = 3.2;
+  }
+
+  private getTutorialHint(): string {
+    if (this.rest.id !== 'diner' || this.forecast.dayNumber > 1) {
+      if (this.actionFeedbackTimer > 0) return this.actionFeedback;
+      return this.save.controlMode === 'teleport'
+        ? 'Teleporte: toque direto na próxima estação!'
+        : 'Toque nos ingredientes, bancadas, balcão ou mesas!';
+    }
+    if (this.dishesServed >= 2) {
+      return this.actionFeedbackTimer > 0
+        ? this.actionFeedback
+        : 'Ótimo ritmo! Sirva os pedidos ou apoie pratos no balcão.';
+    }
+    if (this.actionFeedbackTimer > 0 && this.actionFeedback) {
+      return this.actionFeedback;
+    }
+    if (this.holding.length === 0) {
+      return 'Toque em Alface, Tomate ou Batata para começar!';
+    }
+    const item = this.holding[0];
+    if (item === 'raw_lettuce' || item === 'raw_tomato' || item === 'raw_potato') {
+      return 'Agora toque na Bancada de Preparo no topo!';
+    }
+    if (item === 'prep_potato') {
+      return 'Leve a batata cortada ao Fogão Principal!';
+    }
+    if (item === 'prep_lettuce' || item === 'prep_tomato') {
+      return 'Coloque na Montagem e junte o outro vegetal!';
+    }
+    if (INGREDIENTS[item]?.isDish) {
+      return 'Prato pronto! Sirva na mesa ou apoie no balcão!';
+    }
+    return this.actionFeedback;
+  }
+
+  private emitHud(force = false): void {
+    const timeLeft = Math.max(0, Math.ceil(DAY_DURATION - this.timeElapsed));
+    const tutorialHint = this.getTutorialHint();
+    const isRush = this.isRushHour();
+    const selectedGuide = this.getSelectedGuide();
+    const kitchenItems = this.collectAvailableKitchenItems();
+    const kitchenKey = kitchenItems.join(',');
+    const guideKey = selectedGuide
+      ? `${selectedGuide.customerId}:${selectedGuide.order}:${kitchenKey}`
+      : kitchenKey;
+    const maxCarry = this.getMaxCarry();
+    const hudKey = `${timeLeft}|${this.dayCoins}|${this.dayTips}|${this.dishesServed}|${this.combo}|${isRush ? 1 : 0}|${this.save.controlMode}|${this.forecast.difficultyMode}|${this.forecast.shiftEvent}|${this.isOvertimeBonus ? 1 : 0}|${this.overtimeDishes}|${maxCarry}|${this.holding.join(',')}|${tutorialHint}|${guideKey}`;
+    if (!force && hudKey === this.lastHudKey) return;
+    this.lastHudKey = hudKey;
+
+    this.onHudUpdate({
+      timeLeft,
+      totalTime: DAY_DURATION,
+      dayCoins: this.dayCoins,
+      dayTips: this.dayTips,
+      dishesServed: this.dishesServed,
+      expectedCustomers: this.forecast.expectedCustomers,
+      combo: this.combo,
+      holding: [...this.holding],
+      tutorialHint,
+      actionFeedback: this.actionFeedback,
+      isRush,
+      selectedGuide,
+      kitchenItems,
+      difficultyMode: this.forecast.difficultyMode,
+      shiftEvent: this.forecast.shiftEvent,
+      shiftEventTitle: this.forecast.shiftEventTitle,
+      isOvertime: this.isOvertimeBonus,
+      overtimeDishes: this.overtimeDishes,
+      maxCarry
+    });
+  }
+
+  public finishDay(): void {
+    if (this.shiftEnded) return;
+    this.shiftEnded = true;
+    this.selectedGuideCustomerId = null;
+
+    const diff = this.forecast.difficultyMode;
+    const isZeroDishShift = this.dishesServed === 0;
+    const stars = calculateDayStars(
+      this.dishesServed,
+      this.forecast.expectedCustomers,
+      this.customersLost,
+      this.burntCount,
+      diff
+    );
+
+    if (stars === 0 || this.dishesServed === 0) {
+      audio.sad();
+    } else {
+      audio.victory();
+    }
+
+    const ch = this.forecast.challenge;
+    let challengeCompleted = false;
+    if (ch.type === 'no_burn') challengeCompleted = this.burntCount === 0 && this.dishesServed >= 3;
+    else if (ch.type === 'dishes_count') challengeCompleted = this.dishesServed >= ch.target;
+    else if (ch.type === 'tips_target') challengeCompleted = this.dayTips >= ch.target;
+
+    const challengeBonus = challengeCompleted ? ch.bonusCoins : 0;
+    const managerIncome = computeManagerIncome(this.save, isZeroDishShift);
+
+    const difficultyBonus = isZeroDishShift
+      ? 0
+      : diff === 'extreme'
+        ? Math.round((this.dayCoins + this.dayTips) * 0.35)
+        : diff === 'hard'
+          ? Math.round((this.dayCoins + this.dayTips) * 0.15)
+          : 0;
+
+    const totalCoinsEarned =
+      this.dayCoins + this.dayTips + challengeBonus + managerIncome + difficultyBonus;
+    const criticPrestigeBonus =
+      this.forecast.shiftEvent === 'critic_inspection' &&
+      this.burntCount === 0 &&
+      this.dishesServed >= 3
+        ? 12
+        : 0;
+    const repEarned = isZeroDishShift
+      ? 0
+      : this.dishesServed * 3 +
+        this.vipsServed * 4 +
+        (challengeCompleted ? ch.bonusRep : 0) +
+        (this.forecast.isFestival ? 8 : 0) +
+        criticPrestigeBonus;
+
+    this.save.coins += totalCoinsEarned;
+    this.save.reputation += repEarned;
+    this.save.totalDishesServed += this.dishesServed;
+    this.save.totalTipsEarned += this.dayTips;
+    this.save.vipsServedTotal = (this.save.vipsServedTotal || 0) + this.vipsServed;
+
+    const completedShiftLegit =
+      !isZeroDishShift &&
+      (this.timeElapsed >= DAY_DURATION || this.dishesServed >= this.forecast.expectedCustomers);
+    if (!isZeroDishShift) {
+      this.save.daysCompleted += 1;
+      if (completedShiftLegit) {
+        if (diff === 'hard') {
+          this.save.hardDaysCompleted = (this.save.hardDaysCompleted || 0) + 1;
+        } else if (diff === 'extreme') {
+          this.save.extremeDaysCompleted = (this.save.extremeDaysCompleted || 0) + 1;
+        }
+      }
+      this.save.restaurantDays[this.rest.id] = (this.save.restaurantDays[this.rest.id] || 1) + 1;
+      const starKey = `${this.rest.id}_${this.forecast.dayNumber}`;
+      this.save.bestStars[starKey] = Math.max(this.save.bestStars[starKey] || 0, stars);
+    }
+
+    const storyAdvances: DaySummaryResult['storyAdvances'] = [];
+    for (const cDef of CUSTOMERS) {
+      const cp = this.save.customerProgress[cDef.id];
+      if (!cp) continue;
+      while (cp.chapter < 3) {
+        const nextChap = cDef.chapters[cp.chapter as 0 | 1 | 2];
+        if (nextChap && cp.visits >= nextChap.thresholdVisits) {
+          cp.chapter = (cp.chapter + 1) as 1 | 2 | 3;
+          this.save.coins += nextChap.bonusCoins;
+          if (
+            nextChap.cosmeticUnlock &&
+            !this.save.unlockedCosmetics.includes(nextChap.cosmeticUnlock)
+          ) {
+            this.save.unlockedCosmetics.push(nextChap.cosmeticUnlock);
+          }
+          storyAdvances.push({
+            animalId: cDef.id,
+            name: cDef.name,
+            chapter: cp.chapter,
+            rewardText: nextChap.rewardLabel
+          });
+        } else {
+          break;
+        }
+      }
+    }
+
+    const newUnlocks: string[] = [];
+    if (!isZeroDishShift) {
+      const nextRecipes = getUnlockedRecipesForDay(
+        this.rest.id,
+        this.save.restaurantDays[this.rest.id]
+      );
+      const prevRecipes = getUnlockedRecipesForDay(this.rest.id, this.forecast.dayNumber);
+      for (const r of nextRecipes) {
+        if (!prevRecipes.some((p) => p.id === r.id)) {
+          newUnlocks.push(`Nova receita: ${r.name}`);
+        }
+      }
+    }
+
+    this.onDayEnd({
+      dayNumber: this.forecast.dayNumber,
+      restaurantId: this.rest.id,
+      stars,
+      dishesServed: this.dishesServed,
+      customersLost: this.customersLost,
+      burntCount: this.burntCount,
+      dishCoins: this.dayCoins,
+      tipCoins: this.dayTips,
+      challengeBonus,
+      managerIncome,
+      totalCoinsEarned,
+      repEarned,
+      difficultyMode: diff,
+      overtimeDishes: this.overtimeDishes,
+      vipsServed: this.vipsServed,
+      difficultyBonus,
+      challengeCompleted,
+      storyAdvances,
+      newUnlocks
+    });
+  }
+}
