@@ -168,6 +168,8 @@ export const ALL_SPRITE_PATHS: string[] = [
   // Official Chef poses (label-free, shadow-free, feet-centered)
   'chef_poses/idle',
   'chef_poses/walking',
+  'chef_poses/walking2',
+  'chef_poses/carrying_walk',
   'chef_poses/celebrating',
   'chef_poses/worried',
   // Official Chef skins (plate-free, steam-free, shadow-free, feet-centered)
@@ -256,6 +258,8 @@ const CORE_CANVAS_SPRITES: readonly string[] = [
   // Chef core poses & default diner carrying skin (instant Title/Wardrobe/Gameplay chef)
   'chef_poses/idle',
   'chef_poses/walking',
+  'chef_poses/walking2',
+  'chef_poses/carrying_walk',
   'chef_poses/celebrating',
   'chef_poses/worried',
   'chef_skins/diner',

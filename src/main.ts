@@ -8,6 +8,7 @@ import { getRestaurantDisplayName } from './data/restaurants';
 import { buildForecast, GameEngine, HudSnapshot } from './engine/gameEngine';
 import { GameRenderer } from './engine/renderer';
 import { HudView } from './ui/hud';
+import { openPasswordGate } from './ui/passwordGate';
 import { hydrateRecipeGuideCanvases, renderBookMode } from './ui/recipeGuide';
 import type { DaySummaryModal } from './ui/daySummary';
 import type { HubModal } from './ui/hubModal';
@@ -518,6 +519,7 @@ async function bootstrap(): Promise<void> {
   checkOrientation();
   await sprites.preloadAll();
   audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
+  await openPasswordGate(overlayRoot);
   await showTitle();
 }
 

@@ -52,6 +52,8 @@ export function isEmissiveChefAppearance(ap: ChefAppearance): boolean {
 type ChefSpriteKey =
   | 'chef_poses/idle'
   | 'chef_poses/walking'
+  | 'chef_poses/walking2'
+  | 'chef_poses/carrying_walk'
   | 'chef_poses/celebrating'
   | 'chef_poses/worried'
   | 'chef_skins/diner'
@@ -60,6 +62,11 @@ type ChefSpriteKey =
   | 'chef_skins/pizza'
   | 'chef_skins/pastry'
   | 'chef_skins/beach';
+
+type CanonicalChefSpriteKey = Exclude<
+  ChefSpriteKey,
+  'chef_poses/worried' | 'chef_poses/walking2' | 'chef_poses/carrying_walk'
+>;
 
 interface ChefSpriteAnchors {
   feet: [number, number];
@@ -119,9 +126,9 @@ const ACCESSORY_OVERLAY_KEYS: Record<string, string> = {
   scarf: 'wardrobe/acc_scarf'
 };
 
-const SPRITE_ANCHORS: Record<Exclude<ChefSpriteKey, 'chef_poses/worried'>, ChefSpriteAnchors> = {
+const SPRITE_ANCHORS: Record<CanonicalChefSpriteKey, ChefSpriteAnchors> = {
   'chef_poses/idle': {
-    feet: [0.5, 0.985],
+    feet: [0.515, 0.985],
     head: [0.54, 0.39],
     hat: [0.46, 0.14],
     eyes: { x: 0.59, y: 0.38, span: 0.24 },
@@ -133,7 +140,7 @@ const SPRITE_ANCHORS: Record<Exclude<ChefSpriteKey, 'chef_poses/worried'>, ChefS
     baseHeight: 75
   },
   'chef_poses/walking': {
-    feet: [0.5, 0.985],
+    feet: [0.51, 0.985],
     head: [0.53, 0.385],
     hat: [0.46, 0.135],
     eyes: { x: 0.58, y: 0.375, span: 0.24 },
@@ -158,13 +165,13 @@ const SPRITE_ANCHORS: Record<Exclude<ChefSpriteKey, 'chef_poses/worried'>, ChefS
     baseHeight: 72
   },
   'chef_skins/diner': {
-    feet: [0.5, 0.985],
+    feet: [0.465, 0.985],
     head: [0.49, 0.395],
     hat: [0.42, 0.14],
     eyes: { x: 0.54, y: 0.38, span: 0.22 },
     chest: [0.5, 0.67],
     neckY: 0.51,
-    hand: [0.79, 0.49],
+    hand: [0.89, 0.455],
     defaultHat: 'straw',
     isCanonicalDiner: true,
     baseHeight: 75
@@ -387,17 +394,43 @@ function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
 }
 
+const EXTRA_POSE_OVERRIDES: Partial<
+  Record<ChefSpriteKey, { base: CanonicalChefSpriteKey; feetX?: number; hand?: [number, number] }>
+> = {
+  'chef_poses/worried': { base: 'chef_poses/idle' },
+  'chef_poses/walking2': { base: 'chef_poses/walking', feetX: 0.515 },
+  'chef_poses/carrying_walk': { base: 'chef_skins/diner', feetX: 0.485, hand: [0.89, 0.448] }
+};
+
 function selectChefSpriteKey(
   outfit: string,
+  rawPose: ChefPose,
   effectivePose: ChefPose,
-  isHolding: boolean
+  isHolding: boolean,
+  time: number
 ): ChefSpriteKey {
   const themed = THEMED_OUTFIT_SPRITES[outfit];
   if (themed) return themed;
   if (effectivePose === 'celebrating') return 'chef_poses/celebrating';
   if (effectivePose === 'worried' && sprites.get('chef_poses/worried')) return 'chef_poses/worried';
+
+  if (rawPose === 'walking' && isHolding) {
+    const strideLift = Math.abs(Math.sin(time * 10.5));
+    if (strideLift > 0.42 && sprites.get('chef_poses/carrying_walk')) {
+      return 'chef_poses/carrying_walk';
+    }
+    return 'chef_skins/diner';
+  }
+
   if (isHolding || effectivePose === 'carrying') return 'chef_skins/diner';
-  if (effectivePose === 'walking') return 'chef_poses/walking';
+
+  if (effectivePose === 'walking') {
+    const strideLift = Math.abs(Math.sin(time * 10.5));
+    if (strideLift < 0.28) return 'chef_poses/idle';
+    if (strideLift >= 0.72 && sprites.get('chef_poses/walking2')) return 'chef_poses/walking2';
+    return 'chef_poses/walking';
+  }
+
   return 'chef_poses/idle';
 }
 
@@ -3197,7 +3230,7 @@ export function drawChef(
   const effectivePose: ChefPose =
     isHolding && (pose === 'idle' || pose === 'walking') ? 'carrying' : pose;
 
-  const spriteKey = selectChefSpriteKey(ap.outfit, effectivePose, isHolding);
+  const spriteKey = selectChefSpriteKey(ap.outfit, pose, effectivePose, isHolding, time);
   const img = sprites.get(spriteKey);
 
   // Clean fallback if sprites are still preloading on initial frame
@@ -3206,10 +3239,14 @@ export function drawChef(
     return;
   }
 
-  const anchors =
-    spriteKey === 'chef_poses/worried'
-      ? SPRITE_ANCHORS['chef_poses/idle']
-      : SPRITE_ANCHORS[spriteKey];
+  const extraOverride = EXTRA_POSE_OVERRIDES[spriteKey];
+  const baseKey: CanonicalChefSpriteKey = extraOverride
+    ? extraOverride.base
+    : (spriteKey as CanonicalChefSpriteKey);
+  const anchors = SPRITE_ANCHORS[baseKey];
+  const feetX = extraOverride?.feetX ?? anchors.feet[0];
+  const feetY = anchors.feet[1];
+  const handAnchor = extraOverride?.hand ?? anchors.hand;
 
   ctx.save();
   ctx.translate(x, y);
@@ -3234,8 +3271,14 @@ export function drawChef(
   }
 
   // === 1. Two-tier soft radial grounded contact shadow + subtle warm ground bounce ===
+  const strideLift = Math.abs(Math.sin(time * 10.5));
+  const celebJump = Math.pow(Math.abs(Math.sin(time * 6.2)), 0.72);
   const shadowPulse =
-    effectivePose === 'celebrating' ? 1 - Math.abs(Math.sin(time * 6.5)) * 0.22 : 1;
+    effectivePose === 'celebrating'
+      ? 1 - celebJump * 0.24
+      : pose === 'walking'
+        ? 1 - strideLift * (isHolding ? 0.07 : 0.1)
+        : 1;
   drawChefContactShadow(ctx, 0, 2.5, 27 * shadowPulse, 10 * shadowPulse);
 
   const warmRimStamp = getChefWarmRimStamp();
@@ -3247,7 +3290,7 @@ export function drawChef(
     ctx.restore();
   }
 
-  // === 2. Lively pose motion ===
+  // === 2. Lively grounded pose motion curves (feet never sink below ground y=0) ===
   let bounceY = 0;
   let offsetX = 0;
   let tilt = 0;
@@ -3255,58 +3298,66 @@ export function drawChef(
   let sy = 1;
 
   if (effectivePose === 'celebrating') {
-    const jump = Math.abs(Math.sin(time * 6.5));
-    bounceY = -jump * 6.5;
-    tilt = Math.sin(time * 6.5) * 0.045;
-    sy = 1 + jump * 0.035;
-    sx = 1 - jump * 0.025;
+    bounceY = -celebJump * 7.2;
+    tilt = Math.sin(time * 6.2) * 0.042;
+    sy = 1 + (celebJump - 0.25) * 0.05;
+    sx = 1 - (celebJump - 0.25) * 0.035;
   } else if (pose === 'walking') {
-    const stride = Math.sin(time * 12);
-    bounceY = -Math.abs(stride) * 3.4;
-    tilt = stride * 0.055;
-    sx = 1 + Math.cos(time * 24) * 0.032;
-    sy = 1 - Math.cos(time * 24) * 0.032;
+    const stride = Math.sin(time * 10.5);
+    if (isHolding) {
+      // Controlled waitress stride so held plate stays balanced
+      bounceY = -strideLift * 2.1;
+      tilt = facing * 0.022 + stride * 0.018;
+      sy = 1 + (strideLift - 0.35) * 0.026;
+      sx = 1 - (strideLift - 0.35) * 0.02;
+    } else {
+      bounceY = -strideLift * 2.8;
+      tilt = facing * 0.028 + stride * 0.026;
+      sy = 1 + (strideLift - 0.35) * 0.036;
+      sx = 1 - (strideLift - 0.35) * 0.028;
+    }
   } else if (effectivePose === 'chopping') {
-    const chop = Math.sin(time * 20);
-    bounceY = -Math.abs(chop) * 2.2;
-    tilt = (0.075 + chop * 0.065) * facing;
-    sy = 1 - Math.max(0, chop) * 0.035;
-    sx = 1 + Math.max(0, chop) * 0.025;
+    const chop = Math.abs(Math.sin(time * 18));
+    bounceY = -chop * 1.8;
+    tilt = (0.055 + Math.sin(time * 18) * 0.045) * facing;
+    sy = 1 - (1 - chop) * 0.032;
+    sx = 1 + (1 - chop) * 0.024;
   } else if (effectivePose === 'stirring') {
-    bounceY = Math.sin(time * 8.5) * 1.1;
-    tilt = Math.sin(time * 8.5) * 0.055;
+    bounceY = -(0.5 - 0.5 * Math.cos(time * 8.5)) * 1.4;
+    tilt = Math.sin(time * 8.5) * 0.048;
+    offsetX = Math.cos(time * 8.5) * 0.8;
   } else if (effectivePose === 'washing') {
-    const scrub = Math.sin(time * 16);
-    bounceY = -Math.abs(scrub) * 1.8;
-    tilt = scrub * 0.065;
-    sx = 1 + scrub * 0.025;
-    sy = 1 - scrub * 0.025;
+    const scrub = Math.sin(time * 15);
+    bounceY = -Math.abs(scrub) * 1.5;
+    tilt = scrub * 0.05;
+    sx = 1 + Math.abs(scrub) * 0.022;
+    sy = 1 - Math.abs(scrub) * 0.022;
   } else if (effectivePose === 'serving') {
-    const bow = Math.sin(time * 10);
-    bounceY = -Math.abs(bow) * 2.2;
-    tilt = 0.09 * facing;
+    const bow = Math.abs(Math.sin(time * 9));
+    bounceY = -bow * 2.0;
+    tilt = (0.065 + bow * 0.025) * facing;
   } else if (effectivePose === 'worried') {
-    offsetX = Math.sin(time * 36) * 1.1;
-    bounceY = -Math.abs(Math.sin(time * 14)) * 1.4;
+    offsetX = Math.sin(time * 32) * 0.9;
+    bounceY = -Math.abs(Math.sin(time * 12)) * 1.1;
   } else {
-    // Gentle idle breathing
-    const breath = Math.sin(time * 3.2);
-    bounceY = breath * 0.55;
-    sy = 1 + breath * 0.016;
-    sx = 1 - breath * 0.01;
+    // Grounded breathing while standing idle or serving in place
+    const breath = 0.5 - 0.5 * Math.cos(time * 3.0);
+    bounceY = 0;
+    sy = 1 + breath * (isHolding ? 0.016 : 0.022);
+    sx = 1 - breath * (isHolding ? 0.008 : 0.012);
+    tilt = Math.sin(time * 1.6) * (isHolding ? 0.007 : 0.012);
   }
-
-  ctx.translate(offsetX, bounceY);
-  ctx.rotate(tilt);
 
   // Dimensions in local world px (feet anchored at (0, 0))
   const dh = anchors.baseHeight;
   const dw = dh * (img.width / img.height);
-  const spriteLeft = -anchors.feet[0] * dw;
-  const spriteTop = -anchors.feet[1] * dh;
+  const spriteLeft = -feetX * dw;
+  const spriteTop = -feetY * dh;
 
-  // === 3. Draw official illustrated Chef sprite (raw lossless OR cached customized) ===
+  // === 3. Draw official illustrated Chef sprite (with squash & tilt isolated from held tray) ===
   ctx.save();
+  ctx.translate(offsetX, bounceY);
+  ctx.rotate(tilt);
   ctx.scale(facing * sx, sy);
 
   if (isLosslessDefault(ap, anchors)) {
@@ -3374,53 +3425,63 @@ export function drawChef(
     ctx.restore();
   }
 
-  // === 4. Held Porcelain Plate & Dish(es) at exact outstretched hand anchor (supports up to 3 items!) ===
+  ctx.restore(); // end body transform (unrotated world coords anchored at feet)
+
+  // === 4. Held Porcelain Plate & Dish(es) — balanced level on outstretched palm without rubber squash ===
   if (isHolding) {
-    const handX = spriteLeft + anchors.hand[0] * dw;
-    const handY = spriteTop + anchors.hand[1] * dh;
-    const plateX = handX + 4.5;
-    const plateY = handY - 1.5;
+    const rawHandX = facing * sx * (spriteLeft + handAnchor[0] * dw);
+    const rawHandY = sy * (spriteTop + handAnchor[1] * dh);
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    const palmX = offsetX * 0.85 + (rawHandX * cosT - rawHandY * sinT);
+    const palmY = bounceY * 0.62 + (rawHandX * sinT + rawHandY * cosT);
+
+    ctx.save();
+    ctx.translate(palmX, palmY);
+    ctx.rotate(tilt * 0.14);
 
     const allDirty = holding.every((id) => id === 'dirty_plate');
-    if (allDirty) {
-      for (let i = 0; i < Math.min(3, holding.length); i++) {
-        drawPorcelainPlate(ctx, plateX, plateY - i * 4.5, 15.5, 8.2, { dirty: true });
-      }
-    } else if (holding.length === 1) {
-      drawPorcelainPlate(ctx, plateX, plateY, 16, 8.5);
-      ctx.save();
-      ctx.translate(plateX, plateY - 5);
-      ctx.scale(facing, 1);
-      drawItemIcon(ctx, holding[0], 0, 0, 25);
-      ctx.restore();
-    } else if (holding.length === 2) {
-      drawPorcelainPlate(ctx, plateX + 2, plateY, 20, 9.5);
-      ctx.save();
-      ctx.translate(plateX - 4.5, plateY - 4);
-      ctx.scale(facing, 1);
-      drawItemIcon(ctx, holding[0], 0, 0, 21);
-      ctx.restore();
+    let steamX = facing * 3.5;
+    let steamY = -22;
 
-      ctx.save();
-      ctx.translate(plateX + 8.5, plateY - 6.5);
-      ctx.scale(facing, 1);
-      drawItemIcon(ctx, holding[1], 0, 0, 21);
-      ctx.restore();
+    if (allDirty) {
+      const px = facing * 3.5;
+      const py = -7.2;
+      for (let i = 0; i < Math.min(3, holding.length); i++) {
+        drawPorcelainPlate(ctx, px, py - i * 4.2, 14.5, 7.4, { dirty: true });
+      }
+      steamX = px;
+      steamY = py - 14;
+    } else if (holding.length === 1) {
+      const px = facing * 3.5;
+      const py = -7.5;
+      drawPorcelainPlate(ctx, px, py, 15, 7.6);
+      drawItemIcon(ctx, holding[0], px, py - 5.5, 23);
+      steamX = px;
+      steamY = py - 17;
+    } else if (holding.length === 2) {
+      const px = facing * 5.2;
+      const py = -8.2;
+      drawPorcelainPlate(ctx, px, py, 19, 8.8);
+      drawItemIcon(ctx, holding[0], px - facing * 5.2, py - 4.5, 19.5);
+      drawItemIcon(ctx, holding[1], px + facing * 6.4, py - 6.5, 19.5);
+      steamX = px;
+      steamY = py - 18;
     } else {
-      // 3-item Magnetic Tray platter!
-      drawPorcelainPlate(ctx, plateX + 3, plateY, 24, 11);
+      // 3-item Magnetic Tray platter
+      const px = facing * 6.5;
+      const py = -9.0;
+      drawPorcelainPlate(ctx, px, py, 22.5, 10.2);
       const offsets: readonly [number, number][] = [
-        [-7.5, -4],
-        [3.5, -8],
-        [12.5, -4.5]
+        [-8 * facing, -4],
+        [2 * facing, -7.8],
+        [10.5 * facing, -4.5]
       ];
       for (let i = 0; i < Math.min(3, holding.length); i++) {
-        ctx.save();
-        ctx.translate(plateX + offsets[i][0], plateY + offsets[i][1]);
-        ctx.scale(facing, 1);
-        drawItemIcon(ctx, holding[i], 0, 0, 19);
-        ctx.restore();
+        drawItemIcon(ctx, holding[i], px + offsets[i][0], py + offsets[i][1], 17.5);
       }
+      steamX = px;
+      steamY = py - 19;
     }
 
     // Subtle rising warm steam curl when carrying hot cooked food / finished dishes
@@ -3428,11 +3489,11 @@ export function drawChef(
       (id) => INGREDIENTS[id]?.isDish || id.startsWith('cooked_')
     );
     if (hasHotDish) {
-      drawSteamWisps(ctx, plateX, plateY - 17, time, 1);
+      drawSteamWisps(ctx, steamX, steamY, time, 1);
     }
-  }
 
-  ctx.restore(); // end facing/squash transform
+    ctx.restore();
+  }
 
   // === 5. Lively Pose Effects (unflipped world coords) ===
   if (effectivePose === 'chopping') {

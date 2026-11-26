@@ -192,6 +192,35 @@ function assert(cond, msg) {
   if (!cond) throw new Error(`E2E FAIL: ${msg}`);
 }
 
+async function unlockPasswordGate(cdp, label, testWrongPassword) {
+  await cdp.waitForSelector('#pass-input', 12000);
+  if (testWrongPassword) {
+    await cdp.evalJson(`(() => {
+      const inp = document.querySelector('#pass-input');
+      const btn = document.querySelector('#pass-submit');
+      if (inp) inp.value = 'senha_errada';
+      btn?.click();
+      return true;
+    })()`);
+    await sleep(120);
+    const gateCheck = await cdp.evalJson(`(() => ({
+      err: document.querySelector('#pass-error')?.textContent || '',
+      hasTitleBtn: Boolean(document.querySelector('#title-start-btn'))
+    }))()`);
+    assert(gateCheck.err.length > 0, `${label}: senha errada não exibiu erro`);
+    assert(!gateCheck.hasTitleBtn, `${label}: título abriu mesmo com senha errada`);
+  }
+
+  await cdp.evalJson(`(() => {
+    const inp = document.querySelector('#pass-input');
+    const btn = document.querySelector('#pass-submit');
+    if (inp) inp.value = 'jessy123';
+    btn?.click();
+    return true;
+  })()`);
+  await cdp.waitForSelector('#title-start-btn', 12000);
+}
+
 async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
   const { width, height, label } = viewport;
   console.log(`\n▶ [E2E ${label}] Iniciando validação em ${width}x${height}...`);
@@ -203,12 +232,12 @@ async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
     mobile: false
   });
 
-  // Navigate & clear storage for clean start
+  // Navigate, validate password gate, & clear storage for clean start
   await cdp.send('Page.navigate', { url: `${baseUrl}/` });
-  await cdp.waitForSelector('#title-start-btn', 12000);
+  await unlockPasswordGate(cdp, label, true);
   await cdp.evalJson(`(() => { localStorage.clear(); return true; })()`);
   await cdp.send('Page.reload', { ignoreCache: true });
-  await cdp.waitForSelector('#title-start-btn', 12000);
+  await unlockPasswordGate(cdp, label, false);
   await sleep(300);
 
   // 1) TitleScreen layout check (footer/CTA cleanly visible without cramped overflow)
