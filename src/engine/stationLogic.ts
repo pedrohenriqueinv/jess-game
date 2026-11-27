@@ -74,7 +74,7 @@ export function shortItemName(id: ItemId): string {
   return full.length <= 13 ? full : first;
 }
 
-export function matchAssembly(
+function matchSingleAssemblyStep(
   items: ItemId[],
   rulesDesc: PreSortedRule[]
 ): { output: ItemId; remaining: ItemId[] } | null {
@@ -115,6 +115,27 @@ export function matchAssembly(
   }
 
   return null;
+}
+
+export function matchAssembly(
+  items: ItemId[],
+  rulesDesc: PreSortedRule[]
+): { output: ItemId; remaining: ItemId[] } | null {
+  let pool = [...items];
+  let lastOutput: ItemId | null = null;
+  let safety = 0;
+
+  while (pool.length >= 2 && safety++ < 6) {
+    const step = matchSingleAssemblyStep(pool, rulesDesc);
+    if (!step) break;
+    lastOutput = step.output;
+    pool = [...step.remaining, step.output];
+  }
+
+  if (!lastOutput) return null;
+  const outIdx = pool.lastIndexOf(lastOutput);
+  if (outIdx !== -1) pool.splice(outIdx, 1);
+  return { output: lastOutput, remaining: pool };
 }
 
 export function isPartialAssembly(items: ItemId[], rulesDesc: PreSortedRule[]): boolean {
@@ -587,9 +608,11 @@ export function interactWithStationSystem(
       }
 
       let chosenIdx = -1;
+      let chosenCompletes = false;
       for (const cand of placeableIndices) {
         if (matchAssembly([...items, cand.it], host.restRulesDesc)) {
           chosenIdx = cand.idx;
+          chosenCompletes = true;
           break;
         }
       }
@@ -606,7 +629,8 @@ export function interactWithStationSystem(
         chosenIdx === -1 &&
         items.length === 1 &&
         INGREDIENTS[items[0]]?.isDish &&
-        host.holding.length < maxCarry
+        host.holding.length < maxCarry &&
+        host.holding.every((h) => Boolean(INGREDIENTS[h]?.isDish))
       ) {
         const picked = items.pop()!;
         st.assemblyItems = items;
@@ -620,7 +644,7 @@ export function interactWithStationSystem(
         chosenIdx = placeableIndices[0].idx;
       }
 
-      if (items.length < 3) {
+      if (items.length < 3 || chosenCompletes) {
         const placed = host.holding.splice(chosenIdx, 1)[0];
         items.push(placed);
         st.assemblyItems = items;

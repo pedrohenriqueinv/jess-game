@@ -777,7 +777,9 @@ export const ASSEMBLY_RULES: AssemblyRule[] = [
   { inputs: ['cooked_steak', 'prep_lettuce', 'prep_tomato'], output: 'dish_steak_salad' },
   { inputs: ['cooked_steak', 'dish_salad'], output: 'dish_steak_salad' },
   { inputs: ['dish_burger', 'cooked_patty'], output: 'dish_double_burger' },
+  { inputs: ['cooked_patty', 'cooked_patty', 'dish_salad'], output: 'dish_double_burger' },
   { inputs: ['dish_burger', 'dish_fries'], output: 'dish_combo' },
+  { inputs: ['cooked_patty', 'dish_salad', 'dish_fries'], output: 'dish_combo' },
   { inputs: ['cooked_steak', 'dish_fries'], output: 'dish_roast_plate' },
   { inputs: ['prep_carrot', 'prep_potato'], output: 'dish_soup' },
   // Cafe
@@ -805,8 +807,10 @@ export const ASSEMBLY_RULES: AssemblyRule[] = [
   { inputs: ['prep_dough', 'dish_salad'], output: 'raw_pizza_veggie' },
   { inputs: ['raw_pizza_margherita', 'raw_pepperoni'], output: 'raw_calzone' },
   { inputs: ['raw_pizza_pepperoni', 'raw_cheese'], output: 'raw_calzone' },
+  { inputs: ['raw_focaccia', 'prep_tomato', 'raw_pepperoni'], output: 'raw_calzone' },
   { inputs: ['raw_pizza_pepperoni', 'prep_lettuce'], output: 'raw_pizza_supreme' },
   { inputs: ['raw_pizza_veggie', 'raw_pepperoni'], output: 'raw_pizza_supreme' },
+  { inputs: ['prep_dough', 'dish_salad', 'raw_pepperoni'], output: 'raw_pizza_supreme' },
   // Beach
   { inputs: ['dish_shrimp', 'dish_salad'], output: 'dish_shrimp_salad' },
   { inputs: ['dish_shrimp', 'prep_lettuce', 'prep_tomato'], output: 'dish_shrimp_salad' },
@@ -816,6 +820,7 @@ export const ASSEMBLY_RULES: AssemblyRule[] = [
   { inputs: ['prep_salmon', 'cooked_rice'], output: 'dish_salmon_sushi' },
   { inputs: ['prep_salmon', 'raw_nori'], output: 'raw_tempura_mix' },
   { inputs: ['dish_salmon_sushi', 'dish_tempura'], output: 'dish_sushi_boat' },
+  { inputs: ['prep_salmon', 'cooked_rice', 'dish_tempura'], output: 'dish_sushi_boat' },
   { inputs: ['dish_ramen', 'dish_matcha_tea'], output: 'dish_izakaya_combo' },
   // Brasa Nobre (steakhouse)
   { inputs: ['prep_potato', 'prep_garlic'], output: 'raw_rustic_potato' },
@@ -825,6 +830,7 @@ export const ASSEMBLY_RULES: AssemblyRule[] = [
   { inputs: ['dish_grilled_corn', 'raw_butter'], output: 'dish_butter_corn' },
   { inputs: ['dish_grilled_ribeye', 'dish_rustic_potato'], output: 'dish_mixed_grill' },
   { inputs: ['dish_herb_steak', 'dish_rustic_potato', 'dish_butter_corn'], output: 'dish_prime_feast' },
+  { inputs: ['dish_mixed_grill', 'herb_sauce', 'dish_butter_corn'], output: 'dish_prime_feast' },
   // Atelier Dourado (michelin)
   { inputs: ['prep_truffle', 'raw_cream'], output: 'raw_risotto_base' },
   { inputs: ['raw_cream', 'prep_berry'], output: 'raw_creme_base' },
