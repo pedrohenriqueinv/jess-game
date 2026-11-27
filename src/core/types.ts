@@ -2,6 +2,13 @@ export type ControlMode = 'walk' | 'teleport';
 export type DifficultyMode = 'cozy' | 'normal' | 'hard' | 'extreme';
 export type GraphicsQuality = 'high' | 'medium' | 'low';
 export type MusicSource = 'spotify' | 'game';
+export type DailyCardId =
+  | 'golden_tips'
+  | 'turbo_grill'
+  | 'zen_saloon'
+  | 'combo_master'
+  | 'clara_charm'
+  | 'sweet_rush';
 export type RestaurantId =
   | 'diner'
   | 'cafe'
@@ -404,6 +411,8 @@ export interface SaveData {
   vipsServedTotal?: number;
   equippedPet: PetId;
   unlockedPets: PetId[];
+  activeDailyCard?: DailyCardId | null;
+  perfectStreak?: number;
 }
 
 export interface DailyChallenge {
@@ -450,6 +459,10 @@ export interface DaySummaryResult {
   challengeCompleted: boolean;
   storyAdvances: { animalId: AnimalId; name: string; chapter: number; rewardText: string }[];
   newUnlocks: string[];
+  perfectStreak?: number;
+  streakBonus?: number;
+  feverActivations?: number;
+  perfectCooks?: number;
 }
 
 export interface BurnerSlot {
@@ -461,6 +474,7 @@ export interface BurnerSlot {
   burnProgress: number;
   cookDuration: number;
   burnDuration: number;
+  perfectWindow?: boolean;
 }
 
 export interface PrepSlot {

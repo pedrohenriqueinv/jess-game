@@ -93,6 +93,89 @@ export interface PetRenderOptions {
   moving?: boolean;
   happy?: boolean;
   scale?: number;
+  abilityReady?: boolean;
+}
+
+/**
+ * Subtle bobbing pink heart pill slightly above Clara when her calming ability is ready.
+ * Strictly zero per-frame gradients; safe to call either in world-UI pass (above lighting) or inside drawPet.
+ */
+export function drawPetReadyIndicator(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+  scale = 1.0
+): void {
+  const bob = Math.sin(time * 4.6) * 2.4;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 6.0);
+  const ix = x;
+  const iy = y - 52 * scale + bob;
+  const r = 9 * scale;
+
+  ctx.save();
+  // Soft breathing pink outer ring
+  ctx.globalAlpha = 0.24 + pulse * 0.22;
+  ctx.strokeStyle = '#FB7185';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(ix, iy, r + 1.8 + pulse * 1.8, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Subtle grounded drop shadow
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = '#2B1B17';
+  ctx.beginPath();
+  ctx.arc(ix, iy + 1.4, r + 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp pastel-pink circular pill (#FFF1F2 fill + #FB7185 border)
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#FFF1F2';
+  ctx.strokeStyle = '#FB7185';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.arc(ix, iy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp vector pink heart centered inside pill (consistent across all OS/fonts)
+  const hs = 4.6 * scale;
+  const hy = iy + 0.5 * scale;
+  ctx.fillStyle = '#F43F5E';
+  ctx.beginPath();
+  ctx.moveTo(ix, hy + hs * 0.72);
+  ctx.bezierCurveTo(
+    ix - hs * 1.15,
+    hy - hs * 0.05,
+    ix - hs * 0.68,
+    hy - hs * 0.95,
+    ix,
+    hy - hs * 0.32
+  );
+  ctx.bezierCurveTo(
+    ix + hs * 0.68,
+    hy - hs * 0.95,
+    ix + hs * 1.15,
+    hy - hs * 0.05,
+    ix,
+    hy + hs * 0.72
+  );
+  ctx.fill();
+
+  // Tiny glossy specular dot on heart + gentle gold glint on upper-right rim
+  ctx.fillStyle = '#FFF1F2';
+  ctx.beginPath();
+  ctx.arc(ix - hs * 0.36, hy - hs * 0.28, 1.1 * scale, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FACC15';
+  ctx.globalAlpha = 0.65 + pulse * 0.35;
+  ctx.beginPath();
+  ctx.arc(ix + r * 0.68, iy - r * 0.64, 1.5 * scale, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
 }
 
 const PET_FALLBACK_COLORS: Record<
@@ -344,4 +427,8 @@ export function drawPet(
   }
 
   ctx.restore();
+
+  if (opts.abilityReady) {
+    drawPetReadyIndicator(ctx, x, y, opts.time, scale);
+  }
 }

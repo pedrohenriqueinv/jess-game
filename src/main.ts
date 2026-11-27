@@ -430,9 +430,16 @@ function startShift(): void {
       hud.hide();
       const daySummary = await getDaySummary();
       if (sumEpoch !== modalEpoch) return;
-      daySummary.open(save, result, (nextTab) => {
-        void openHub(nextTab);
-      });
+      daySummary.open(
+        save,
+        result,
+        (nextTab) => {
+          void openHub(nextTab);
+        },
+        () => {
+          startShift();
+        }
+      );
     }
   );
 

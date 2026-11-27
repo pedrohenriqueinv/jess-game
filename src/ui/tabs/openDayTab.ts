@@ -1,6 +1,7 @@
 import { audio } from '../../core/audio';
 import { persistSave } from '../../core/save';
-import { DifficultyMode, ItemId, SaveData } from '../../core/types';
+import { DailyCardId, DifficultyMode, ItemId, SaveData } from '../../core/types';
+import { getDailyCardChoices } from '../../data/dailyCards';
 import { INGREDIENTS } from '../../data/ingredients';
 import { getUnlockedRecipesForDay, PREP_CONVERSIONS } from '../../data/recipes';
 import { getRestaurantDisplayName, RESTAURANTS } from '../../data/restaurants';
@@ -18,6 +19,13 @@ export function renderOpenDayTab(
   const networkName = (save.restaurantName || '').trim() || RESTAURANTS.diner.name;
   const featIng = INGREDIENTS[fc.featuredDish];
   const unlocked = getUnlockedRecipesForDay(rest.id, fc.dayNumber);
+  const cardChoices = getDailyCardChoices(rest.id, fc.dayNumber);
+  if (save.activeDailyCard && !cardChoices.some((c) => c.id === save.activeDailyCard)) {
+    save.activeDailyCard = null;
+    persistSave(save);
+  }
+  const selectedCard = cardChoices.find((c) => c.id === save.activeDailyCard) ?? null;
+  const streak = save.perfectStreak || 0;
 
   // Filter Mila's dropdown strictly to preparable items for the active restaurant
   const preparableItems = rest.pantryItems.filter((p) => Boolean(PREP_CONVERSIONS[p.itemId]));
@@ -47,7 +55,14 @@ export function renderOpenDayTab(
             <h3 class="font-title">Previsão do Dia ${fc.dayNumber}</h3>
             <small style="font-size:11px;font-weight:800;color:#6A3516">🏪 ${escapeHtml(restDisplayName)} • Rede ${escapeHtml(networkName)}</small>
           </div>
-          ${fc.isFestival ? `<span class="coin-badge" style="background:#FEF08A">🏮 ${escapeHtml(fc.festivalName || '')}</span>` : ''}
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            ${
+              streak >= 1
+                ? `<span class="streak-badge" title="Sequência de dias perfeitos">🔥 ${streak} ${streak === 1 ? 'dia perfeito' : 'dias perfeitos'}</span>`
+                : ''
+            }
+            ${fc.isFestival ? `<span class="coin-badge" style="background:#FEF08A">🏮 ${escapeHtml(fc.festivalName || '')}</span>` : ''}
+          </div>
         </div>
         ${
           fc.shiftEvent !== 'none' && fc.shiftEventTitle
@@ -104,6 +119,38 @@ export function renderOpenDayTab(
         }
       </div>
     </div>
+    <div class="parchment-card daily-cards-strip">
+      <div class="daily-cards-header">
+        <strong class="font-title">🎴 Carta do Dia (Opcional)</strong>
+        <span class="daily-cards-status">${
+          selectedCard
+            ? `Ativa: ${selectedCard.icon} ${escapeHtml(selectedCard.title)} • toque para desmarcar`
+            : 'Escolha 1 efeito especial para hoje'
+        }</span>
+      </div>
+      <div class="daily-cards-row">
+        ${cardChoices
+          .map((card) => {
+            const isSelected = save.activeDailyCard === card.id;
+            return `
+              <button
+                type="button"
+                class="daily-card-btn${isSelected ? ' selected' : ''}"
+                data-daily-card="${card.id}"
+                aria-pressed="${isSelected}"
+              >
+                <span class="daily-card-head">
+                  <span class="daily-card-ico" aria-hidden="true">${card.icon}</span>
+                  <span class="daily-card-title">${escapeHtml(card.title)}</span>
+                </span>
+                <span class="daily-card-bonus">✦ ${escapeHtml(card.bonusText)}</span>
+                <span class="daily-card-tradeoff">⚖️ ${escapeHtml(card.tradeoffText)}</span>
+              </button>
+            `;
+          })
+          .join('')}
+      </div>
+    </div>
   `;
 
   body.querySelector('#open-walk')?.addEventListener('click', () => {
@@ -122,6 +169,15 @@ export function renderOpenDayTab(
     btn.addEventListener('click', () => {
       audio.tap();
       save.difficultyMode = (btn as HTMLElement).dataset.openDiff as DifficultyMode;
+      persistSave(save);
+      refresh();
+    });
+  });
+  body.querySelectorAll('[data-daily-card]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      audio.tap();
+      const cardId = (btn as HTMLElement).dataset.dailyCard as DailyCardId;
+      save.activeDailyCard = save.activeDailyCard === cardId ? null : cardId;
       persistSave(save);
       refresh();
     });

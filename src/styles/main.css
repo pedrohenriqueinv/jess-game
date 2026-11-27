@@ -212,6 +212,30 @@ h3,
   background: linear-gradient(180deg, #fef9c3 0%, #fde047 100%);
 }
 
+.hud-pill.hud-fever {
+  background: linear-gradient(180deg, #fffbeb 0%, #fde047 58%, #fbbf24 100%);
+  border-color: #b45309;
+  color: #78350f;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.92), 0 0 0 2px rgba(250, 204, 21, 0.35),
+    0 3px 0 rgba(43, 27, 23, 0.45);
+}
+
+.hud-pill.is-popping {
+  animation: hudCoinPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes hudCoinPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 .hud-pill.hud-overtime {
   background: linear-gradient(180deg, #faf5ff 0%, #f3e8ff 100%);
   border-color: #9333ea;
@@ -949,6 +973,184 @@ h3,
   background: #fde68a;
   border-color: #d97706;
   font-size: 15.5px;
+}
+
+/* === CARTAS DO DIA, SEQUÊNCIA & CLIFFHANGER DO RESUMO === */
+.streak-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffedd5 0%, #fed7aa 100%);
+  border: 2px solid #c2410c;
+  color: #7c2d12;
+  font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(124, 45, 18, 0.25);
+}
+
+.daily-cards-strip {
+  margin-top: 10px;
+  align-items: stretch;
+  text-align: left;
+  gap: 7px;
+  padding: 9px 10px;
+}
+
+.daily-cards-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daily-cards-header strong {
+  font-size: 14px;
+  color: var(--outline);
+}
+
+.daily-cards-status {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #6a3516;
+}
+
+.daily-cards-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.daily-card-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 3px;
+  min-height: 44px;
+  padding: 8px 9px;
+  border: 2.5px solid var(--cream-border);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffef9 0%, #f9ecd4 100%);
+  color: var(--outline);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9), 0 2px 0 rgba(43, 27, 23, 0.16);
+  transition: transform 0.06s ease, border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+
+.daily-card-btn:hover {
+  border-color: #d97706;
+}
+
+.daily-card-btn:active {
+  transform: translateY(1.5px);
+}
+
+.daily-card-btn.selected {
+  background: linear-gradient(180deg, #fffbeb 0%, #fef08a 100%);
+  border-color: var(--outline);
+  box-shadow: 0 0 0 2px #facc15, 0 2.5px 0 var(--outline);
+}
+
+.daily-card-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--outline);
+  line-height: 1.2;
+}
+
+.daily-card-ico {
+  font-size: 15px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.daily-card-bonus {
+  font-size: 11px;
+  font-weight: 800;
+  color: #166534;
+  line-height: 1.25;
+}
+
+.daily-card-tradeoff {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9a3412;
+  line-height: 1.25;
+}
+
+.summary-goal-box {
+  margin: 8px 0;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: #f8f2e4;
+  border: 2px solid var(--cream-border);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.summary-goal-box.is-ready {
+  background: #ecfdf5;
+  border-color: #22c55e;
+}
+
+.summary-goal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summary-goal-hint {
+  color: #9a3412;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.summary-goal-ready {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #bbf7d0;
+  border: 1.5px solid #16a34a;
+  color: #14532d;
+  font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.summary-shop-ready {
+  box-shadow: 0 0 0 2.5px #facc15, 0 2.5px 0 var(--outline);
+  border-color: #b45309;
+}
+
+.summary-cliffhanger {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border: 2px solid #e5b869;
+  border-left: 4px solid #d97706;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a3516;
+  line-height: 1.3;
+}
+
+.summary-footer {
+  flex-wrap: wrap;
 }
 
 /* === TITLE SCREEN === */
@@ -1825,7 +2027,8 @@ h3,
   .wardrobe-layout,
   .summary-layout,
   .title-card,
-  .open-day-grid {
+  .open-day-grid,
+  .daily-cards-row {
     grid-template-columns: 1fr;
   }
 

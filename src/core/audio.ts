@@ -491,12 +491,32 @@ class SoundEngine {
     }
   }
 
-  public coin(): void {
+  public coin(combo = 1): void {
     if (!this.soundEnabled || !this.canPlay('coin', 60)) return;
     this.unlock();
-    this.playTone(987.77, 'triangle', 0.09, 0.13);
-    this.playTone(1318.51, 'triangle', 0.18, 0.13, undefined, 0.06);
+    const scale = [1, 1.06, 1.12, 1.2, 1.26, 1.34, 1.42, 1.5] as const;
+    const idx = Math.max(0, Math.min(scale.length - 1, Math.floor(combo) - 1));
+    const mult = scale[idx];
+    this.playTone(987.77 * mult, 'triangle', 0.09, 0.12);
+    this.playTone(1318.51 * mult, 'triangle', 0.18, 0.12, undefined, 0.06);
     this.vibrate(20);
+  }
+
+  public perfectHit(): void {
+    if (!this.soundEnabled || !this.canPlay('perfectHit', 90)) return;
+    this.unlock();
+    this.playTone(1174.66, 'sine', 0.14, 0.095);
+    this.playTone(1760.0, 'sine', 0.22, 0.085, undefined, 0.05);
+    this.vibrate(14);
+  }
+
+  public feverStart(): void {
+    if (!this.soundEnabled || !this.canPlay('feverStart', 400)) return;
+    this.unlock();
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => this.playTone(n, 'sine', 0.26, 0.075, undefined, i * 0.055));
+    this.playTone(1318.51, 'triangle', 0.3, 0.06, undefined, 0.22);
+    this.vibrate([16, 24, 24]);
   }
 
   public teleport(): void {

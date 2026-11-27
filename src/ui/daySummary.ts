@@ -2,7 +2,11 @@ import { drawChef } from '../art/chefRenderer';
 import { drawPet } from '../art/petRenderer';
 import { audio } from '../core/audio';
 import { DaySummaryResult, DifficultyMode, SaveData } from '../core/types';
+import { CUSTOMERS } from '../data/customers';
+import { INGREDIENTS } from '../data/ingredients';
+import { RECIPES } from '../data/recipes';
 import { getRestaurantDisplayName } from '../data/restaurants';
+import { buildForecast } from '../engine/gameEngine';
 
 const DIFFICULTY_LABEL: Record<DifficultyMode, string> = {
   cozy: '🌸 Aconchego',
@@ -20,6 +24,53 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function buildTomorrowCliffhanger(save: SaveData, result: DaySummaryResult): string {
+  const nextFc = buildForecast(save);
+  const isZeroStars = result.stars === 0;
+
+  if (!isZeroStars) {
+    if (nextFc.isFestival) {
+      return `🏮 Amanhã (Dia ${nextFc.dayNumber}): ${nextFc.festivalName || 'Festival Gastronômico'} — pratos valem +15%!`;
+    }
+    if (nextFc.shiftEvent !== 'none' && nextFc.shiftEventTitle) {
+      return `🌟 Amanhã (Dia ${nextFc.dayNumber}): ${nextFc.shiftEventTitle}!`;
+    }
+  }
+
+  let closestCustomer: { name: string; remaining: number } | null = null;
+  for (const c of CUSTOMERS) {
+    const progress = save.customerProgress?.[c.id];
+    if (!progress || progress.chapter === 3) continue;
+    const nextChapter = c.chapters[progress.chapter];
+    if (!nextChapter) continue;
+    const remaining = nextChapter.thresholdVisits - progress.visits;
+    if (remaining > 0 && remaining <= 2) {
+      if (!closestCustomer || remaining < closestCustomer.remaining) {
+        closestCustomer = { name: c.name, remaining };
+      }
+    }
+  }
+  if (closestCustomer) {
+    const visitsText = closestCustomer.remaining === 1 ? '1 visita' : `${closestCustomer.remaining} visitas`;
+    return `💖 ${closestCustomer.name} está a ${visitsText} de desbloquear um prêmio!`;
+  }
+
+  if (!isZeroStars) {
+    const soonRecipe = Object.values(RECIPES).find(
+      (r) => r.restaurant === save.currentRestaurant && r.unlockDay === nextFc.dayNumber + 1
+    );
+    if (soonRecipe) {
+      return `📖 Em breve no Dia ${soonRecipe.unlockDay}: nova receita "${soonRecipe.name}"!`;
+    }
+  }
+
+  const featName = INGREDIENTS[nextFc.featuredDish]?.name || nextFc.featuredDish;
+  if (isZeroStars) {
+    return `☀️ Próximo turno (Dia ${nextFc.dayNumber}): destaque ${featName} — você consegue!`;
+  }
+  return `☀️ Amanhã (Dia ${nextFc.dayNumber}): destaque ${featName} (~${nextFc.expectedCustomers} clientes)!`;
+}
+
 export class DaySummaryModal {
   private root: HTMLElement;
   private animId: number | null = null;
@@ -32,7 +83,8 @@ export class DaySummaryModal {
   public open(
     save: SaveData,
     result: DaySummaryResult,
-    onContinueToHub: (tab: 'open' | 'upgrades') => void
+    onContinueToHub: (tab: 'open' | 'upgrades') => void,
+    onStartNextDay?: () => void
   ): void {
     this.close();
     const restDisplayName = getRestaurantDisplayName(result.restaurantId, save);
@@ -44,6 +96,12 @@ export class DaySummaryModal {
 
     const goal = save.pinnedGoal;
     const goalPct = goal ? Math.min(100, Math.round((save.coins / Math.max(1, goal.targetCoins)) * 100)) : 0;
+    const canAffordGoal = Boolean(goal && save.coins >= goal.targetCoins);
+    const coinsRemaining = goal ? Math.max(0, goal.targetCoins - save.coins) : 0;
+    const streakBonus = result.streakBonus || 0;
+    const perfectStreak = result.perfectStreak || 0;
+    const perfectCooks = result.perfectCooks || 0;
+    const cliffhangerText = buildTomorrowCliffhanger(save, result);
 
     const coinImg = `<img class="inline-coin" src="./assets/sprites/ui/ui_coin.png" alt="moedas"/>`;
     this.root.innerHTML = `
@@ -77,15 +135,24 @@ export class DaySummaryModal {
                   ${result.vipsServed > 0 ? `<div class="stat-row" style="background:#FEF3C7"><span>👑 VIPs Atendidos</span><span>${result.vipsServed}</span></div>` : ''}
                   ${result.difficultyBonus > 0 ? `<div class="stat-row" style="background:#E0F2FE"><span>🏆 Bônus de Dificuldade</span><span>+${result.difficultyBonus} ${coinImg}</span></div>` : ''}
                   ${result.challengeBonus > 0 ? `<div class="stat-row" style="background:#D1FAE5"><span>🎯 Desafio Concluído!</span><span>+${result.challengeBonus} ${coinImg}</span></div>` : ''}
+                  ${streakBonus > 0 ? `<div class="stat-row" style="background:#FFEDD5"><span>🔥 Bônus de Sequência${perfectStreak >= 2 ? ` (${perfectStreak} dias)` : ''}</span><span>+${streakBonus} ${coinImg}</span></div>` : ''}
+                  ${perfectCooks > 0 ? `<div class="stat-row" style="background:#FEF9C3"><span>✨ Pontos Perfeitos</span><span>${perfectCooks}</span></div>` : ''}
                   ${result.managerIncome > 0 ? `<div class="stat-row"><span>💼 Renda da Rede (Cora)</span><span>+${result.managerIncome} ${coinImg}</span></div>` : ''}
                   <div class="stat-row total"><span>Total do Dia</span><span>+${result.totalCoinsEarned} ${coinImg} &amp; +${result.repEarned}⭐</span></div>
 
                   ${
                     goal
-                      ? `<div style="margin:8px 0;font-size:12px;font-weight:800">
-                          📌 Meta: ${escapeHtml(goal.label)} (${save.coins}/${goal.targetCoins} ${coinImg})
-                          <div style="height:10px;background:#E5CA9F;border:2px solid #2B1B17;border-radius:999px;overflow:hidden;margin-top:3px">
-                            <div style="height:100%;width:${goalPct}%;background:#3BB54A"></div>
+                      ? `<div class="summary-goal-box${canAffordGoal ? ' is-ready' : ''}">
+                          <div class="summary-goal-head">
+                            <span>📌 Meta: ${escapeHtml(goal.label)} (${save.coins}/${goal.targetCoins} ${coinImg})</span>
+                            <span class="${canAffordGoal ? 'summary-goal-ready' : 'summary-goal-hint'}">${
+                              canAffordGoal
+                                ? '🎉 Já dá pra comprar!'
+                                : `Faltam só ${coinsRemaining} moedas!`
+                            }</span>
+                          </div>
+                          <div style="height:10px;background:#E5CA9F;border:2px solid #2B1B17;border-radius:999px;overflow:hidden;margin-top:4px">
+                            <div style="height:100%;width:${goalPct}%;background:${canAffordGoal ? '#22C55E' : '#3BB54A'}"></div>
                           </div>
                          </div>`
                       : ''
@@ -110,12 +177,22 @@ export class DaySummaryModal {
                          </div>`
                       : ''
                   }
+                  <div class="summary-cliffhanger">${escapeHtml(cliffhangerText)}</div>
                 </div>
               </div>
             </div>
-            <div class="modal-footer">
-              <button type="button" class="btn-wood" id="sum-shop-btn" style="flex:1">🔥 Melhorar Cozinha</button>
-              <button type="button" class="btn-mint" id="sum-next-btn" style="flex:1.3">Continuar</button>
+            <div class="modal-footer summary-footer">
+              <button type="button" class="btn-wood${canAffordGoal ? ' summary-shop-ready' : ''}" id="sum-shop-btn" style="flex:1">${
+                onStartNextDay ? '🔥 Melhorar' : '🔥 Melhorar Cozinha'
+              }</button>
+              <button type="button" class="btn-mint" id="sum-next-btn" style="flex:${onStartNextDay ? '0.85' : '1.3'}">${
+                onStartNextDay ? 'Hub' : 'Continuar'
+              }</button>
+              ${
+                onStartNextDay
+                  ? `<button type="button" class="btn-green" id="sum-play-next-btn" style="flex:1.35">▶ Próximo Dia</button>`
+                  : ''
+              }
             </div>
           </div>
         </div>
@@ -132,6 +209,14 @@ export class DaySummaryModal {
       this.close();
       onContinueToHub('open');
     });
+    if (onStartNextDay) {
+      this.root.querySelector('#sum-play-next-btn')?.addEventListener('click', () => {
+        audio.unlock();
+        audio.tap();
+        this.close();
+        onStartNextDay();
+      });
+    }
 
     const canvas = this.root.querySelector('#summary-chef-canvas') as HTMLCanvasElement;
     const ctx = canvas.getContext('2d')!;

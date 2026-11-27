@@ -4,6 +4,7 @@ import {
   ChefAppearance,
   CookingSpec,
   CustomerProgress,
+  DailyCardId,
   DifficultyMode,
   EquipmentState,
   GraphicsQuality,
@@ -83,6 +84,14 @@ const VALID_PETS: PetId[] = [
   'fuba',
   'luna',
   'pudim'
+];
+const VALID_DAILY_CARDS: DailyCardId[] = [
+  'golden_tips',
+  'turbo_grill',
+  'zen_saloon',
+  'combo_master',
+  'clara_charm',
+  'sweet_rush'
 ];
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -302,7 +311,9 @@ export function createDefaultSave(): SaveData {
     extremeDaysCompleted: 0,
     vipsServedTotal: 0,
     equippedPet: 'clara',
-    unlockedPets: ['none', 'clara']
+    unlockedPets: ['none', 'clara'],
+    activeDailyCard: null,
+    perfectStreak: 0
   };
 }
 
@@ -458,7 +469,13 @@ export function loadSave(): SaveData {
           equippedPet,
           unlockedPets: Array.from(unlockedSet)
         };
-      })()
+      })(),
+      activeDailyCard:
+        typeof parsed.activeDailyCard === 'string' &&
+        VALID_DAILY_CARDS.includes(parsed.activeDailyCard as DailyCardId)
+          ? (parsed.activeDailyCard as DailyCardId)
+          : null,
+      perfectStreak: clampInt(parsed.perfectStreak, 0, 999_999, 0)
     };
   } catch {
     return createDefaultSave();

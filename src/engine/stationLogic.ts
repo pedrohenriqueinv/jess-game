@@ -193,6 +193,8 @@ export interface StationSystemHost {
   burnAlertCooldown: number;
   hintsDirty: boolean;
   difficultyMode: DifficultyMode;
+  feverTimer: number;
+  perfectCooks: number;
   restRulesDesc: PreSortedRule[];
   restRulesAsc: PreSortedRule[];
   smartBellWarned: WeakSet<BurnerSlot>;
@@ -203,6 +205,7 @@ export interface StationSystemHost {
   triggerScreenShake(duration: number, intensity: number): void;
   spawnBurst(kind: Particle['kind'], x: number, y: number, color: string, count: number): void;
   addFloat(x: number, y: number, text: string, color: string): void;
+  onPerfectCook(x: number, y: number): void;
 }
 
 export function refreshStationHintsSystem(host: StationSystemHost): void {
@@ -302,6 +305,8 @@ export function refreshStationHintsSystem(host: StationSystemHost): void {
 export function updateStationsSystem(host: StationSystemHost, dt: number): void {
   const eq = host.save.equipment[host.rest.id];
   const smartBell = host.hasSmartBell();
+  const feverActive = host.feverTimer > 0;
+  const feverSpeedMult = feverActive ? 1.45 : 1.0;
 
   for (const st of host.stations) {
     if (st.highlightTimer > 0) st.highlightTimer -= dt;
@@ -309,7 +314,7 @@ export function updateStationsSystem(host: StationSystemHost, dt: number): void 
     if (st.prepSlots) {
       for (const slot of st.prepSlots) {
         if (slot.state === 'prepping') {
-          slot.progress += dt / Math.max(0.4, slot.duration);
+          slot.progress += (dt * feverSpeedMult) / Math.max(0.4, slot.duration);
           if (slot.progress >= 1) {
             slot.progress = 1;
             slot.state = 'done';
@@ -336,7 +341,7 @@ export function updateStationsSystem(host: StationSystemHost, dt: number): void 
         const bPos = getBurnerPosition(st.bp, count, i, host.rest.id, eq);
 
         if (b.state === 'cooking') {
-          b.progress += (dt * subchefBoost) / Math.max(1, b.cookDuration);
+          b.progress += (dt * subchefBoost * feverSpeedMult) / Math.max(1, b.cookDuration);
           if (Math.random() < dt * (host.rest.id === 'steakhouse' ? 3.5 : 2.0)) {
             host.spawnBurst(
               host.rest.id === 'steakhouse' && Math.random() < 0.45 ? 'spark' : 'steam',
@@ -356,7 +361,9 @@ export function updateStationsSystem(host: StationSystemHost, dt: number): void 
             host.spawnBurst('sparkle', bPos.x, bPos.y - 6, '#FACC15', smartBell ? 8 : 6);
           }
         } else if (b.state === 'ready') {
-          b.burnProgress += dt / Math.max(2, b.burnDuration);
+          if (!feverActive) {
+            b.burnProgress += dt / Math.max(2, b.burnDuration);
+          }
           if (Math.random() < dt * 1.4) {
             host.spawnBurst('steam', bPos.x, bPos.y - 12, '#FEF3C7', 1);
           }
@@ -374,7 +381,9 @@ export function updateStationsSystem(host: StationSystemHost, dt: number): void 
             }
           }
         } else if (b.state === 'burning') {
-          b.burnProgress += dt / Math.max(2, b.burnDuration);
+          if (!feverActive) {
+            b.burnProgress += dt / Math.max(2, b.burnDuration);
+          }
           if (Math.random() < dt * 4) {
             host.spawnBurst('smoke', bPos.x, bPos.y - 10, '#4B5563', 1);
           }
@@ -397,6 +406,8 @@ export function updateStationsSystem(host: StationSystemHost, dt: number): void 
             host.setFeedback('Ops! Um prato queimou no fogão!');
           }
         }
+
+        b.perfectWindow = b.state === 'ready' && b.burnProgress * b.burnDuration <= 1.35;
       }
     }
 
@@ -484,14 +495,28 @@ export function interactWithStationSystem(
       const cookIdx = host.holding.findIndex((it) => COOK_CONVERSIONS[it]);
 
       const collectBurner = (b: BurnerSlot): void => {
+        const wasPerfect = Boolean(b.perfectWindow && b.state === 'ready');
         host.holding.push(b.outputItem!);
         b.state = 'idle';
         b.inputItem = null;
         b.outputItem = null;
         b.progress = 0;
         b.burnProgress = 0;
-        audio.pick();
-        host.setFeedback('Retirado do fogo no ponto!');
+        b.perfectWindow = false;
+        if (wasPerfect) {
+          const bPos = getBurnerPosition(
+            st.bp,
+            Math.max(1, burners.length),
+            b.index,
+            host.rest.id,
+            eq
+          );
+          host.onPerfectCook(bPos.x, bPos.y);
+          host.setFeedback('✨ Ponto Perfeito! +20% na próxima entrega!');
+        } else {
+          audio.pick();
+          host.setFeedback('Retirado do fogo no ponto!');
+        }
       };
 
       const startCookingOn = (b: BurnerSlot, heldIdx: number): void => {
@@ -507,6 +532,10 @@ export function interactWithStationSystem(
         }
         if (host.hasSmartBell()) burnMult *= 1.2;
         if (host.save.accessories.includes('anti_burn_seal')) burnMult *= 1.45;
+        if (host.save.activeDailyCard === 'turbo_grill') {
+          cookMult *= 0.7;
+          burnMult *= 0.85;
+        }
 
         b.state = 'cooking';
         b.inputItem = item;
@@ -515,6 +544,7 @@ export function interactWithStationSystem(
         b.burnProgress = 0;
         b.cookDuration = conv.duration * cookMult;
         b.burnDuration = conv.burnTime * burnMult;
+        b.perfectWindow = false;
         host.smartBellWarned.delete(b);
         host.chefPose = 'stirring';
         host.chefActionTimer = 0.45;

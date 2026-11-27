@@ -2317,6 +2317,30 @@ function drawActiveBurnerOverlay(
     drawItemIcon(ctx, spriteItem, x, y - 5, itemSize);
   }
 
+  // 4a. Ponto Perfeito sweet-spot pulsing golden ring (solid/alpha stroke, ZERO per-frame gradients!)
+  const isPerfectWindow =
+    b.state === 'ready' &&
+    Boolean((b as BurnerSlot & { perfectWindow?: boolean }).perfectWindow);
+  if (isPerfectWindow) {
+    const sweetPulse = 0.5 + 0.5 * Math.sin(time * 11 + b.index);
+    const ringR = panR + 3.5 + sweetPulse * 2.0;
+    ctx.save();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 2.4 + sweetPulse * 0.7;
+    ctx.globalAlpha = 0.68 + sweetPulse * 0.28;
+    ctx.beginPath();
+    ctx.arc(x, y - 4.5, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FEF9C3';
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha = 0.52 + sweetPulse * 0.36;
+    ctx.beginPath();
+    ctx.arc(x, y - 4.5, ringR - 2.1, Math.PI * 1.12, Math.PI * 1.78);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // 4b. Simmering pot bubbles / sizzling griddle sparks when actively cooking
   if (b.state === 'cooking') {
     if (isGasStove || isInduction) {

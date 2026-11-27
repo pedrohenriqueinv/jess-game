@@ -81,6 +81,9 @@ export interface HudSnapshot {
   isOvertime: boolean;
   overtimeDishes: number;
   maxCarry: number;
+  feverPct?: number;
+  feverActive?: boolean;
+  feverTimeLeft?: number;
 }
 
 export interface ActionTarget {
@@ -120,6 +123,13 @@ export class GameEngine {
   public holding: ItemId[] = [];
   public pendingTarget: ActionTarget | null = null;
   public queuedTarget: ActionTarget | null = null;
+  public actionQueue: {
+    kind: 'station' | 'table';
+    id: string;
+    x: number;
+    y: number;
+    burnerIdx?: number;
+  }[] = [];
 
   public paused = false;
   public shiftEnded = false;
@@ -133,6 +143,13 @@ export class GameEngine {
   public burntCount = 0;
   public combo = 0;
   public comboTimer = 0;
+  public feverMeter = 0;
+  public feverTimer = 0;
+  public feverActivations = 0;
+  public perfectCooks = 0;
+  public pendingPerfectBonuses = 0;
+  public claraAbilityCharge = 0;
+  public claraAbilityReady = false;
   public actionFeedback = '';
   public actionFeedbackTimer = 0;
   public selectedGuideCustomerId: number | null = null;
@@ -158,6 +175,7 @@ export class GameEngine {
   public ambientSpeechCooldown = 4.0;
   public cheeredCustomerIds = new Set<number>();
 
+  private feverDuration = 10.0;
   private trailSpawnTimer = 0;
   private lastHudKey = '';
   private lastMusicIntensity: 'normal' | 'rush' | 'overtime' = 'normal';
@@ -176,7 +194,10 @@ export class GameEngine {
     onDayEnd: (result: DaySummaryResult) => void
   ) {
     this.save = save;
-    this.forecast = forecast;
+    this.forecast =
+      save.activeDailyCard === 'clara_charm'
+        ? { ...forecast, expectedCustomers: forecast.expectedCustomers + 1 }
+        : forecast;
     this.rest = RESTAURANTS[forecast.restaurantId];
     this.onHudUpdate = onHudUpdate;
     this.onDayEnd = onDayEnd;
@@ -246,7 +267,8 @@ export class GameEngine {
             progress: 0,
             burnProgress: 0,
             cookDuration: 4,
-            burnDuration: 6
+            burnDuration: 6,
+            perfectWindow: false
           });
         }
         rt.burners = burners;
@@ -548,6 +570,31 @@ export class GameEngine {
       }
     }
 
+    // 2.5 Check Clara active ability (cleanly before table/miss, never stealing station or serving taps)
+    if (this.claraAbilityReady && this.pet && !bestStation) {
+      const dPet = Math.min(
+        Math.hypot(wx - this.pet.x, wy - this.pet.y),
+        Math.hypot(wx - this.pet.x, wy - (this.pet.y - 16))
+      );
+      let holdingMatchesBestTable = false;
+      if (bestTable) {
+        const tbCust = this.customers.find(
+          (c) => c.tableId === bestTable!.id && c.state === 'waiting'
+        );
+        if (tbCust && this.holding.includes(tbCust.order)) {
+          holdingMatchesBestTable = true;
+        }
+      }
+      const hitPet =
+        dPet <= 36 &&
+        (!bestTable || (!holdingMatchesBestTable && dPet <= 22 && dPet < bestTable.score * 0.55));
+      if (hitPet) {
+        this.triggerClaraAbility();
+        this.spawnTapRipple(wx, wy, true);
+        return;
+      }
+    }
+
     if (
       bestTable &&
       (!bestStation || (bestStation.edgeDist > 0 && bestTable.score < bestStation.edgeDist + 26))
@@ -597,14 +644,57 @@ export class GameEngine {
       return;
     }
 
+    this.clearActionQueue();
     this.spawnTapRipple(wx, wy, false);
+  }
+
+  private toActionTarget(item: {
+    kind: 'station' | 'table';
+    id: string;
+    burnerIdx?: number;
+  }): ActionTarget | null {
+    if (item.kind === 'table') {
+      const tb = this.rest.tables.find((t) => t.id === item.id);
+      if (!tb) return null;
+      return { kind: 'table', id: tb.id, targetX: tb.standX, targetY: tb.standY };
+    }
+    const st = this.stations.find((s) => s.bp.id === item.id);
+    if (!st) return null;
+    return {
+      kind: 'station',
+      id: st.bp.id,
+      targetX: st.bp.standX,
+      targetY: st.bp.standY,
+      burnerIndex: item.burnerIdx
+    };
+  }
+
+  private getQueueAnchor(target: ActionTarget): { x: number; y: number } {
+    if (target.kind === 'table') {
+      const tb = this.rest.tables.find((t) => t.id === target.id);
+      if (tb) return { x: tb.x + 26, y: Math.max(58, tb.y - 20) };
+      return { x: target.targetX, y: target.targetY };
+    }
+    const st = this.stations.find((s) => s.bp.id === target.id);
+    if (st) return { x: st.bp.x + st.bp.w - 8, y: Math.max(58, st.bp.y + 8) };
+    return { x: target.targetX, y: target.targetY };
+  }
+
+  private clearActionQueue(): void {
+    this.actionQueue.length = 0;
+    this.queuedTarget = null;
+  }
+
+  private syncQueuedTarget(): void {
+    this.queuedTarget =
+      this.actionQueue.length > 0 ? this.toActionTarget(this.actionQueue[0]) : null;
   }
 
   private commandGoTo(target: ActionTarget): void {
     audio.tap();
 
     if (this.save.controlMode === 'teleport') {
-      this.queuedTarget = null;
+      this.clearActionQueue();
       this.pendingTarget = target;
       this.spawnBurst('poof', this.chefX, this.chefY - 18, '#FDE68A', 6);
       this.chefFacing = target.targetX >= this.chefX ? 1 : -1;
@@ -621,18 +711,45 @@ export class GameEngine {
     const isBusy =
       (this.pendingTarget !== null && this.chefWaypoints.length > 0) || this.chefActionTimer > 0;
     if (isBusy) {
-      const samePending =
-        this.pendingTarget &&
-        this.pendingTarget.kind === target.kind &&
-        this.pendingTarget.id === target.id &&
-        this.pendingTarget.burnerIndex === target.burnerIndex;
-      if (!samePending) {
-        this.queuedTarget = target;
+      if (this.actionQueue.length > 0) {
+        const last = this.actionQueue[this.actionQueue.length - 1];
+        const sameLast =
+          last.kind === target.kind &&
+          last.id === target.id &&
+          last.burnerIdx === target.burnerIndex;
+        if (!sameLast && this.actionQueue.length < 3) {
+          const anchor = this.getQueueAnchor(target);
+          this.actionQueue.push({
+            kind: target.kind,
+            id: target.id,
+            x: anchor.x,
+            y: anchor.y,
+            burnerIdx: target.burnerIndex
+          });
+          this.syncQueuedTarget();
+        }
+      } else {
+        const samePending =
+          this.pendingTarget !== null &&
+          this.pendingTarget.kind === target.kind &&
+          this.pendingTarget.id === target.id &&
+          this.pendingTarget.burnerIndex === target.burnerIndex;
+        if (!samePending) {
+          const anchor = this.getQueueAnchor(target);
+          this.actionQueue.push({
+            kind: target.kind,
+            id: target.id,
+            x: anchor.x,
+            y: anchor.y,
+            burnerIdx: target.burnerIndex
+          });
+          this.syncQueuedTarget();
+        }
       }
       return;
     }
 
-    this.queuedTarget = null;
+    this.clearActionQueue();
     this.startMoveTo(target);
   }
 
@@ -662,16 +779,65 @@ export class GameEngine {
   }
 
   private consumeQueuedTargetIfReady(): void {
+    if (this.queuedTarget === null && this.actionQueue.length > 0) {
+      this.actionQueue.length = 0;
+      return;
+    }
     if (
-      this.queuedTarget &&
       this.chefActionTimer <= 0 &&
       this.pendingTarget === null &&
       this.chefWaypoints.length === 0
     ) {
-      const next = this.queuedTarget;
-      this.queuedTarget = null;
-      this.startMoveTo(next);
+      if (this.actionQueue.length > 0) {
+        const nextItem = this.actionQueue.shift()!;
+        this.syncQueuedTarget();
+        const next = this.toActionTarget(nextItem);
+        if (next) {
+          this.startMoveTo(next);
+        }
+      } else if (this.queuedTarget) {
+        const next = this.queuedTarget;
+        this.queuedTarget = null;
+        this.startMoveTo(next);
+      }
     }
+  }
+
+  public onPerfectCook(x: number, y: number): void {
+    this.perfectCooks++;
+    this.pendingPerfectBonuses = Math.min(3, this.pendingPerfectBonuses + 1);
+    this.spawnBurst('sparkle', x, y - 10, '#FACC15', 7);
+    this.addFloat(x, y - 18, '✨ Ponto Perfeito!', '#FACC15');
+    audio.perfectHit();
+  }
+
+  public triggerClaraAbility(): void {
+    if (!this.claraAbilityReady || !this.pet) return;
+    this.claraAbilityCharge = 0;
+    this.claraAbilityReady = false;
+
+    for (const c of this.customers) {
+      if (c.state === 'waiting') {
+        c.patience = Math.min(c.maxPatience, c.patience + c.maxPatience * 0.28);
+        if (
+          c.patience / Math.max(1, c.maxPatience) >= 0.35 &&
+          c.reactionKind === 'impatient'
+        ) {
+          c.reactionKind = 'happy';
+          c.reactionTimer = 1.2;
+        }
+        this.spawnBurst('heart', c.x, c.y - 34, '#FB7185', 3);
+      }
+    }
+
+    this.pet.state = 'happy';
+    this.pet.hopTimer = 0.9;
+    this.pet.speechText = 'Miau! 💖';
+    this.pet.speechTimer = 1.8;
+    this.spawnBurst('heart', this.pet.x, this.pet.y - 22, '#F472B6', 6);
+    this.addFloat(this.pet.x, this.pet.y - 44, '💖 Miau Encantador!', '#FB7185');
+    audio.aromaWave();
+    this.setFeedback('💖 Miau Encantador! Clientes mais pacientes!');
   }
 
   public update(dt: number): void {
@@ -688,12 +854,47 @@ export class GameEngine {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
     }
+    if (this.feverTimer > 0) {
+      this.feverTimer = Math.max(0, this.feverTimer - dt);
+    }
     if (this.burnAlertCooldown > 0) this.burnAlertCooldown -= dt;
 
     this.updateChefMovement(dt);
     updatePet(this.pet, this.chefX, this.chefY, this.chefFacing, dt);
     updateStationsSystem(this, dt);
+
+    const activeCard = this.save.activeDailyCard || null;
+    let patienceNetMult = 1.0;
+    if (this.feverTimer > 0) patienceNetMult *= 0.15;
+    if (activeCard === 'zen_saloon') patienceNetMult *= 0.78;
+    if (activeCard === 'golden_tips') patienceNetMult *= 1.1;
+
+    if (patienceNetMult !== 1.0) {
+      const diff = this.forecast.difficultyMode;
+      const diffDrainMult =
+        diff === 'cozy' ? 0.58 : diff === 'hard' ? 1.22 : diff === 'extreme' ? 1.35 : 1.0;
+      const baseDrain =
+        dt *
+        diffDrainMult *
+        (this.save.staff.host.hired && this.save.staff.host.level >= 2 ? 0.85 : 1.0);
+      const delta = baseDrain * (1 - patienceNetMult);
+      for (const c of this.customers) {
+        if (c.state === 'waiting') {
+          c.patience += delta;
+        }
+      }
+    }
+
     updateCustomersSystem(this, dt);
+
+    if (patienceNetMult < 1.0) {
+      for (const c of this.customers) {
+        if (c.state === 'waiting' && c.patience > c.maxPatience) {
+          c.patience = c.maxPatience;
+        }
+      }
+    }
+
     updateStaffSystem(this, dt);
     this.updateParticles(dt);
     this.updateChefExpression();
@@ -727,7 +928,7 @@ export class GameEngine {
       this.chefActionTimer -= dt;
       if (this.chefActionTimer <= 0) {
         this.chefActionTimer = 0;
-        if (this.queuedTarget && this.pendingTarget === null) {
+        if ((this.actionQueue.length > 0 || this.queuedTarget) && this.pendingTarget === null) {
           this.consumeQueuedTargetIfReady();
         } else if (this.chefWaypoints.length === 0) {
           this.chefPose = 'idle';
@@ -777,7 +978,7 @@ export class GameEngine {
         }
       }
     } else {
-      if (this.queuedTarget && this.pendingTarget === null) {
+      if ((this.actionQueue.length > 0 || this.queuedTarget) && this.pendingTarget === null) {
         this.consumeQueuedTargetIfReady();
         return;
       }
@@ -906,8 +1107,34 @@ export class GameEngine {
     const recipe = RECIPES[servedItem];
     const eq = this.save.equipment[this.rest.id];
     const diff = this.forecast.difficultyMode;
+    const activeCard = this.save.activeDailyCard || null;
     const basePrice = recipe ? recipe.price : 20;
-    const earned = computeDishCoins(
+
+    // Dish Mastery bonus (ONLY when prevCount >= 3 -> zero effect on fresh save!)
+    const prevRecipeCount = this.save.recipeCounts[servedItem] || 0;
+    const masteryTarget = recipe?.masteryTarget || 6;
+    let masteryMult = 1.0;
+    if (prevRecipeCount >= masteryTarget * 2) {
+      masteryMult = 1.25;
+    } else if (prevRecipeCount >= masteryTarget) {
+      masteryMult = 1.16;
+    } else if (prevRecipeCount >= 3) {
+      masteryMult = 1.08;
+    }
+
+    // Ponto Perfeito (+20% dish coin bonus on next delivery)
+    let perfectMult = 1.0;
+    if (this.pendingPerfectBonuses > 0) {
+      this.pendingPerfectBonuses--;
+      perfectMult = 1.2;
+    }
+
+    const patienceRatio = cust.patience / Math.max(1, cust.maxPatience);
+    this.combo = Math.min(8, this.combo + 1);
+    const baseComboTimer = this.save.accessories.includes('golden_tip_jar') ? 21 : 14;
+    this.comboTimer = activeCard === 'combo_master' ? baseComboTimer - 1.5 : baseComboTimer;
+
+    let earned = computeDishCoins(
       basePrice,
       this.rest.baseIncomeMultiplier,
       eq.fridgeLevel,
@@ -915,11 +1142,15 @@ export class GameEngine {
       diff,
       Boolean(cust.isVip)
     );
+    let dishBonusMult = masteryMult * perfectMult;
+    if (activeCard === 'combo_master' && this.combo >= 3) {
+      dishBonusMult *= 1.25;
+    }
+    if (dishBonusMult !== 1.0) {
+      earned = Math.max(1, Math.round(earned * dishBonusMult));
+    }
 
-    const patienceRatio = cust.patience / Math.max(1, cust.maxPatience);
-    this.combo = Math.min(8, this.combo + 1);
-    this.comboTimer = this.save.accessories.includes('golden_tip_jar') ? 21 : 14;
-    const tip = computeTipCoins({
+    let tip = computeTipCoins({
       patienceRatio,
       combo: this.combo,
       difficultyMode: diff,
@@ -933,12 +1164,44 @@ export class GameEngine {
       hostLevel: this.save.staff.host.level,
       hasGoldenTipJar: this.save.accessories.includes('golden_tip_jar')
     });
+    let tipBonusMult = 1.0;
+    if (this.feverTimer > 0) tipBonusMult *= 1.35;
+    if (activeCard === 'golden_tips' && patienceRatio > 0.65) tipBonusMult *= 1.35;
+    if (activeCard === 'zen_saloon') tipBonusMult *= 0.95;
+    if (tipBonusMult !== 1.0) {
+      tip = Math.max(1, Math.round(tip * tipBonusMult));
+    }
 
     this.dayCoins += earned;
     this.dayTips += tip;
     this.dishesServed++;
     if (cust.isOvertimeBonus) this.overtimeDishes++;
-    this.save.recipeCounts[servedItem] = (this.save.recipeCounts[servedItem] || 0) + 1;
+    this.save.recipeCounts[servedItem] = prevRecipeCount + 1;
+
+    // Modo Febre ("Ritmo Quente") buildup & activation
+    if (this.feverTimer <= 0) {
+      const feverGain =
+        (22 + Math.max(0, this.combo - 1) * 6) * (activeCard === 'sweet_rush' ? 1.35 : 1.0);
+      this.feverMeter = Math.min(100, this.feverMeter + feverGain);
+      if (this.feverMeter >= 100) {
+        this.feverDuration = activeCard === 'sweet_rush' ? 8.5 : 10.0;
+        this.feverTimer = this.feverDuration;
+        this.feverMeter = 0;
+        this.feverActivations++;
+        audio.feverStart();
+        this.addFloat(this.chefX, this.chefY - 64, '✨ RITMO QUENTE!', '#FACC15');
+        this.spawnBurst('sparkle', this.chefX, this.chefY - 28, '#FACC15', 8);
+      }
+    }
+
+    // Habilidade Ativa da Clara charge
+    if (this.pet && !this.claraAbilityReady) {
+      const claraThreshold = activeCard === 'clara_charm' ? 3 : 4;
+      this.claraAbilityCharge = Math.min(claraThreshold, this.claraAbilityCharge + 1);
+      if (this.claraAbilityCharge >= claraThreshold) {
+        this.claraAbilityReady = true;
+      }
+    }
 
     if (
       this.save.accessories.includes('irresistible_aroma') &&
@@ -997,7 +1260,7 @@ export class GameEngine {
     }
     onDishServedPet(this.pet);
 
-    audio.coin();
+    audio.coin(this.combo);
     this.spawnCelebrationBurst(cust.x, cust.y - 34);
     this.addFloat(cust.x, cust.y - 45, `+${earned + tip}`, cust.isVip ? '#38BDF8' : '#FACC15');
 
@@ -1262,7 +1525,14 @@ export class GameEngine {
       ? `${selectedGuide.customerId}:${selectedGuide.order}:${kitchenKey}`
       : kitchenKey;
     const maxCarry = this.getMaxCarry();
-    const hudKey = `${timeLeft}|${this.dayCoins}|${this.dayTips}|${this.dishesServed}|${this.combo}|${isRush ? 1 : 0}|${this.save.controlMode}|${this.forecast.difficultyMode}|${this.forecast.shiftEvent}|${this.isOvertimeBonus ? 1 : 0}|${this.overtimeDishes}|${maxCarry}|${this.holding.join(',')}|${tutorialHint}|${guideKey}`;
+    const feverActive = this.feverTimer > 0;
+    const feverTimeLeft = feverActive ? Number(this.feverTimer.toFixed(1)) : 0;
+    const feverTimeKey = feverActive ? Math.ceil(this.feverTimer) : 0;
+    const feverPct = feverActive
+      ? Math.round((this.feverTimer / Math.max(1, this.feverDuration)) * 100)
+      : Math.round(Math.max(0, Math.min(100, this.feverMeter)));
+    const feverPctKey = feverActive ? Math.round(feverPct / 5) : feverPct;
+    const hudKey = `${timeLeft}|${this.dayCoins}|${this.dayTips}|${this.dishesServed}|${this.combo}|${isRush ? 1 : 0}|${this.save.controlMode}|${this.forecast.difficultyMode}|${this.forecast.shiftEvent}|${this.isOvertimeBonus ? 1 : 0}|${this.overtimeDishes}|${maxCarry}|${feverActive ? 1 : 0}|${feverTimeKey}|${feverPctKey}|${this.holding.join(',')}|${tutorialHint}|${guideKey}`;
     if (!force && hudKey === this.lastHudKey) return;
     this.lastHudKey = hudKey;
 
@@ -1285,7 +1555,10 @@ export class GameEngine {
       shiftEventTitle: this.forecast.shiftEventTitle,
       isOvertime: this.isOvertimeBonus,
       overtimeDishes: this.overtimeDishes,
-      maxCarry
+      maxCarry,
+      feverPct,
+      feverActive,
+      feverTimeLeft
     });
   }
 
@@ -1293,6 +1566,7 @@ export class GameEngine {
     if (this.shiftEnded) return;
     this.shiftEnded = true;
     this.selectedGuideCustomerId = null;
+    this.clearActionQueue();
 
     const diff = this.forecast.difficultyMode;
     const isZeroDishShift = this.dishesServed === 0;
@@ -1327,8 +1601,30 @@ export class GameEngine {
           ? Math.round((this.dayCoins + this.dayTips) * 0.15)
           : 0;
 
+    if (!isZeroDishShift) {
+      if (stars >= 2 && this.customersLost === 0) {
+        this.save.perfectStreak = (this.save.perfectStreak || 0) + 1;
+      } else if (this.customersLost > 0) {
+        this.save.perfectStreak = 0;
+      }
+    } else if (this.customersLost > 0) {
+      this.save.perfectStreak = 0;
+    }
+    const currentStreak = this.save.perfectStreak || 0;
+    const streakRate =
+      !isZeroDishShift && currentStreak >= 2
+        ? Math.min(0.32, (currentStreak - 1) * 0.08)
+        : 0;
+    const streakBonus =
+      streakRate > 0 ? Math.round((this.dayCoins + this.dayTips) * streakRate) : 0;
+
     const totalCoinsEarned =
-      this.dayCoins + this.dayTips + challengeBonus + managerIncome + difficultyBonus;
+      this.dayCoins +
+      this.dayTips +
+      challengeBonus +
+      managerIncome +
+      difficultyBonus +
+      streakBonus;
     const criticPrestigeBonus =
       this.forecast.shiftEvent === 'critic_inspection' &&
       this.burntCount === 0 &&
@@ -1364,6 +1660,7 @@ export class GameEngine {
       this.save.restaurantDays[this.rest.id] = (this.save.restaurantDays[this.rest.id] || 1) + 1;
       const starKey = `${this.rest.id}_${this.forecast.dayNumber}`;
       this.save.bestStars[starKey] = Math.max(this.save.bestStars[starKey] || 0, stars);
+      this.save.activeDailyCard = null;
     }
 
     const storyAdvances: DaySummaryResult['storyAdvances'] = [];
@@ -1426,7 +1723,11 @@ export class GameEngine {
       difficultyBonus,
       challengeCompleted,
       storyAdvances,
-      newUnlocks
+      newUnlocks,
+      perfectStreak: currentStreak,
+      streakBonus,
+      feverActivations: this.feverActivations,
+      perfectCooks: this.perfectCooks
     });
   }
 }

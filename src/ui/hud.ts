@@ -21,10 +21,12 @@ export class HudView {
 
   private elTimerPill: HTMLElement | null = null;
   private elTimerText: HTMLElement | null = null;
+  private elCoinsPill: HTMLElement | null = null;
   private elCoinsText: HTMLElement | null = null;
   private elRepText: HTMLElement | null = null;
   private elDishesText: HTMLElement | null = null;
   private elComboPill: HTMLElement | null = null;
+  private elFeverPill: HTMLElement | null = null;
   private elOvertimePill: HTMLElement | null = null;
   private elDiffPill: HTMLElement | null = null;
   private elEventPill: HTMLElement | null = null;
@@ -36,6 +38,7 @@ export class HudView {
   private elHandsText: HTMLElement | null = null;
   private elSep: HTMLElement | null = null;
   private elHintText: HTMLElement | null = null;
+  private coinPopTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Dirty-check caches so unchanged HUD nodes never cause DOM/layout churn on iOS Safari
   private lastTimerText = '';
@@ -44,6 +47,7 @@ export class HudView {
   private lastRep = -1;
   private lastDishesText = '';
   private lastCombo = -1;
+  private lastFeverKey = '';
   private lastOvertimeKey = '';
   private lastDiffMode: DifficultyMode | null = null;
   private lastEventKey: string | null = null;
@@ -77,16 +81,22 @@ export class HudView {
   }
 
   public hide(): void {
+    if (this.coinPopTimer !== null) {
+      clearTimeout(this.coinPopTimer);
+      this.coinPopTimer = null;
+    }
     this.recipeGuide.unmount();
     this.root.classList.add('hidden');
     this.root.innerHTML = '';
     this.mounted = false;
     this.elTimerPill = null;
     this.elTimerText = null;
+    this.elCoinsPill = null;
     this.elCoinsText = null;
     this.elRepText = null;
     this.elDishesText = null;
     this.elComboPill = null;
+    this.elFeverPill = null;
     this.elOvertimePill = null;
     this.elDiffPill = null;
     this.elEventPill = null;
@@ -147,6 +157,7 @@ export class HudView {
     this.lastRep = -1;
     this.lastDishesText = '';
     this.lastCombo = -1;
+    this.lastFeverKey = '';
     this.lastOvertimeKey = '';
     this.lastDiffMode = null;
     this.lastEventKey = null;
@@ -155,6 +166,22 @@ export class HudView {
     this.lastHintText = null;
     this.lastHasHint = null;
     this.lastKitchenItems = [];
+  }
+
+  private triggerCoinPop(): void {
+    const pill = this.elCoinsPill ?? this.elCoinsText?.parentElement ?? null;
+    if (!pill) return;
+    if (this.coinPopTimer !== null) {
+      clearTimeout(this.coinPopTimer);
+      this.coinPopTimer = null;
+    }
+    pill.classList.remove('is-popping');
+    void pill.offsetWidth;
+    pill.classList.add('is-popping');
+    this.coinPopTimer = setTimeout(() => {
+      pill.classList.remove('is-popping');
+      this.coinPopTimer = null;
+    }, 220);
   }
 
   private syncControlButton(mode: 'walk' | 'teleport'): void {
@@ -185,7 +212,7 @@ export class HudView {
             <img src="./assets/sprites/ui/ui_hourglass.png" alt="" />
             <span id="hud-timer-text">2:15</span>
           </div>
-          <div class="hud-pill">
+          <div class="hud-pill" id="hud-coins-pill">
             <img src="./assets/sprites/ui/ui_coin.png" alt="" />
             <span id="hud-coins-text">0</span>
           </div>
@@ -196,6 +223,7 @@ export class HudView {
             <span id="hud-dishes-text">🍽️ 0/0</span>
           </div>
           <div class="hud-pill hud-combo hidden" id="hud-combo-pill">Combo x2</div>
+          <div class="hud-pill hud-fever hidden" id="hud-fever-pill">✨ Ritmo 10s</div>
           <div class="hud-pill hud-overtime hidden" id="hud-overtime-pill">⭐ Hora Extra</div>
           <div class="hud-pill hud-diff hidden" id="hud-diff-pill"></div>
           <div class="hud-pill hud-event hidden" id="hud-event-pill"></div>
@@ -223,10 +251,12 @@ export class HudView {
 
     this.elTimerPill = this.root.querySelector('#hud-timer-pill');
     this.elTimerText = this.root.querySelector('#hud-timer-text');
+    this.elCoinsPill = this.root.querySelector('#hud-coins-pill');
     this.elCoinsText = this.root.querySelector('#hud-coins-text');
     this.elRepText = this.root.querySelector('#hud-rep-text');
     this.elDishesText = this.root.querySelector('#hud-dishes-text');
     this.elComboPill = this.root.querySelector('#hud-combo-pill');
+    this.elFeverPill = this.root.querySelector('#hud-fever-pill');
     this.elOvertimePill = this.root.querySelector('#hud-overtime-pill');
     this.elDiffPill = this.root.querySelector('#hud-diff-pill');
     this.elEventPill = this.root.querySelector('#hud-event-pill');
@@ -283,8 +313,12 @@ export class HudView {
 
     const displayCoins = totalCoins + snap.dayCoins + snap.dayTips;
     if (this.elCoinsText && displayCoins !== this.lastCoins) {
+      const increased = this.lastCoins >= 0 && displayCoins > this.lastCoins;
       this.lastCoins = displayCoins;
       this.elCoinsText.textContent = String(displayCoins);
+      if (increased) {
+        this.triggerCoinPop();
+      }
     }
 
     if (this.elRepText && reputation !== this.lastRep) {
@@ -304,6 +338,17 @@ export class HudView {
       this.elComboPill.classList.toggle('hidden', displayCombo < 2);
       if (displayCombo >= 2) {
         this.elComboPill.textContent = `Combo x${displayCombo}`;
+      }
+    }
+
+    const feverActive = Boolean(snap.feverActive);
+    const feverSecs = feverActive ? Math.max(1, Math.ceil(snap.feverTimeLeft || 0)) : 0;
+    const feverKey = feverActive ? `1:${feverSecs}` : '0:0';
+    if (this.elFeverPill && feverKey !== this.lastFeverKey) {
+      this.lastFeverKey = feverKey;
+      this.elFeverPill.classList.toggle('hidden', !feverActive);
+      if (feverActive) {
+        this.elFeverPill.textContent = `✨ Ritmo ${feverSecs}s`;
       }
     }
 

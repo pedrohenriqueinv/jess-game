@@ -1,5 +1,5 @@
 import { drawChef, isEmissiveChefAppearance } from '../art/chefRenderer';
-import { drawPet } from '../art/petRenderer';
+import { drawPet, drawPetReadyIndicator } from '../art/petRenderer';
 import { RoomRenderer } from '../art/roomRenderer';
 import { sprites } from '../art/spriteLoader';
 import { drawStation } from '../art/stationRenderer';
@@ -36,6 +36,20 @@ interface DrawableItem {
   staff?: StaffEntity;
   x?: number;
   plateY?: number;
+}
+
+interface QueuedActionVisual {
+  kind: 'station' | 'table';
+  id: string;
+  x: number;
+  y: number;
+  burnerIdx?: number;
+}
+
+interface GameplayFeedbackState {
+  actionQueue?: readonly QueuedActionVisual[];
+  feverTimer?: number;
+  claraAbilityReady?: boolean;
 }
 
 export class GameRenderer {
@@ -129,6 +143,9 @@ export class GameRenderer {
     const eq = engine.save.equipment[engine.rest.id];
     const warmingCap = engine.getWarmingCapacity();
     const hasSmartBell = engine.hasSmartBell();
+    const fb = engine as GameEngine & GameplayFeedbackState;
+    const actionQueue = fb.actionQueue;
+    const hasQueue = (actionQueue?.length || 0) > 0;
 
     // 1. Cached room floor/walls/awning + animated corner & restaurant accents
     this.roomRenderer.drawRoomBackground(
@@ -150,7 +167,8 @@ export class GameRenderer {
       const isTableTarget =
         engine.pendingTarget?.kind === 'table' && engine.pendingTarget.id === tb.id;
       const isTableQueued =
-        engine.queuedTarget?.kind === 'table' && engine.queuedTarget.id === tb.id;
+        (engine.queuedTarget?.kind === 'table' && engine.queuedTarget.id === tb.id) ||
+        (hasQueue && actionQueue!.some((q) => q.kind === 'table' && q.id === tb.id));
       if (isTableTarget || isTableQueued) {
         this.drawTableHighlight(ctx, tb, isTableTarget, engine.simTime);
       }
@@ -158,15 +176,19 @@ export class GameRenderer {
 
     // 4. Stations
     for (const st of engine.stations) {
+      const queuedMatch = hasQueue
+        ? actionQueue!.find((q) => q.kind === 'station' && q.id === st.bp.id)
+        : undefined;
       const isTarget =
         engine.pendingTarget?.kind === 'station' && engine.pendingTarget.id === st.bp.id;
       const isQueued =
-        engine.queuedTarget?.kind === 'station' && engine.queuedTarget.id === st.bp.id;
+        (engine.queuedTarget?.kind === 'station' && engine.queuedTarget.id === st.bp.id) ||
+        Boolean(queuedMatch);
       const targetBurnerIdx = isTarget
         ? (engine.pendingTarget?.burnerIndex ?? null)
-        : isQueued
+        : engine.queuedTarget?.kind === 'station' && engine.queuedTarget.id === st.bp.id
           ? (engine.queuedTarget?.burnerIndex ?? null)
-          : null;
+          : (queuedMatch?.burnerIdx ?? null);
 
       drawStation(ctx, st, engine.rest.id, eq, engine.simTime, isTarget, {
         isQueued,
@@ -182,6 +204,11 @@ export class GameRenderer {
           this.drawSmartBellPulse(ctx, st.bp.x, st.bp.y, st.bp.w, st.bp.h, hasBurning, engine.simTime);
         }
       }
+    }
+
+    // Subtle dotted path line connecting queued walk waypoints (underneath characters)
+    if (hasQueue) {
+      this.drawActionQueuePath(ctx, engine, actionQueue!);
     }
 
     // Turbo Skates luminous motion trail beneath Chef
@@ -287,7 +314,17 @@ export class GameRenderer {
     // 7. Ray Tracing 2D Offscreen Lightmap + 2D Raycast + God Rays + Bloom + Vignette
     this.lighting.renderLightingAndAtmosphere(ctx, engine);
 
-    // 8. World-space UI ALWAYS crisp above lighting: Anti-collision order bubbles, speech, floating texts & guide arrow
+    // 7b. Subtle Modo Febre ("Ritmo Quente") warm-gold perimeter breathing frame (0 gradients!)
+    const feverTimer = fb.feverTimer || 0;
+    if (feverTimer > 0) {
+      this.drawFeverAmbience(ctx, feverTimer, engine.simTime);
+    }
+
+    // 8. World-space UI ALWAYS crisp above lighting: Action queue badges, order bubbles, Clara indicator, speech, floating texts & guide arrow
+    if (hasQueue) {
+      this.drawActionQueueBadges(ctx, engine, actionQueue!);
+    }
+
     const bubblePositions = engine.getResolvedOrderBubblePositions();
     for (const c of engine.customers) {
       if (c.state === 'waiting') {
@@ -313,8 +350,15 @@ export class GameRenderer {
       }
     }
 
-    if (engine.pet && engine.pet.speechTimer > 0 && engine.pet.speechText) {
-      this.drawSpeechPill(ctx, engine.pet.x, engine.pet.y - 56, engine.pet.speechText);
+    if (engine.pet) {
+      const claraReady = Boolean(fb.claraAbilityReady);
+      if (claraReady) {
+        drawPetReadyIndicator(ctx, engine.pet.x, engine.pet.y, engine.simTime, 1.0);
+      }
+      if (engine.pet.speechTimer > 0 && engine.pet.speechText) {
+        const speechY = claraReady ? engine.pet.y - 72 : engine.pet.y - 56;
+        this.drawSpeechPill(ctx, engine.pet.x, speechY, engine.pet.speechText);
+      }
     }
 
     if (engine.floatingTexts.length > 0) {
@@ -323,23 +367,46 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';
       for (const f of engine.floatingTexts) {
-        const alpha = Math.max(0, 1 - f.life / Math.max(0.01, f.maxLife));
+        const life = Math.max(0, f.life);
+        const alpha = Math.max(0, 1 - life / Math.max(0.01, f.maxLife));
+        // Subtle entrance pop (0.85 -> 1.06 -> 1.0 over first 0.15s, 0 extra draw calls)
+        let popScale = 1;
+        if (life < 0.085) {
+          const u = life / 0.085;
+          const easeOut = 1 - (1 - u) * (1 - u);
+          popScale = 0.85 + 0.21 * easeOut;
+        } else if (life < 0.15) {
+          const u = (life - 0.085) / 0.065;
+          const settle = u * u * (3 - 2 * u);
+          popScale = 1.06 - 0.06 * settle;
+        }
+        const needsPop = popScale !== 1;
+        if (needsPop) {
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.scale(popScale, popScale);
+        }
+        const tx = needsPop ? 0 : f.x;
+        const ty = needsPop ? 0 : f.y;
         // Soft warm drop shadow
         ctx.globalAlpha = alpha * 0.36;
         ctx.lineWidth = 4.6;
         ctx.strokeStyle = '#2B1B17';
-        ctx.strokeText(f.text, f.x + 0.5, f.y + 2.2);
+        ctx.strokeText(f.text, tx + 0.5, ty + 2.2);
         // Crisp dark outline
         ctx.globalAlpha = alpha;
         ctx.lineWidth = 3.8;
         ctx.strokeStyle = VISUAL_BIBLE.outline;
-        ctx.strokeText(f.text, f.x, f.y);
+        ctx.strokeText(f.text, tx, ty);
         // Rich fill + subtle glossy top highlight
         ctx.fillStyle = f.color;
-        ctx.fillText(f.text, f.x, f.y);
+        ctx.fillText(f.text, tx, ty);
         ctx.globalAlpha = alpha * 0.28;
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(f.text, f.x, f.y - 0.8);
+        ctx.fillText(f.text, tx, ty - 0.8);
+        if (needsPop) {
+          ctx.restore();
+        }
       }
       ctx.restore();
     }
@@ -348,6 +415,144 @@ export class GameRenderer {
       this.drawDay1GuideArrow(ctx, engine);
     }
 
+    ctx.restore();
+  }
+
+  private drawFeverAmbience(
+    ctx: CanvasRenderingContext2D,
+    feverTimer: number,
+    time: number
+  ): void {
+    const breath = 0.5 + 0.5 * Math.sin(time * 4.5);
+    const fade = Math.min(1, feverTimer / 0.45);
+    const alpha = (0.18 + breath * 0.16) * fade;
+    if (alpha <= 0.005) return;
+
+    ctx.save();
+    // Soft diffused outer warm-gold perimeter halo (NO full-screen flash, ZERO gradients!)
+    ctx.strokeStyle = 'rgba(250, 204, 21, 1)';
+    ctx.globalAlpha = alpha * 0.38;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.roundRect(21, 21, 918, 496, 10);
+    ctx.stroke();
+
+    // Crisp warm-gold inner frame glow along the room perimeter
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(20, 20, 920, 498, 10);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawActionQueuePath(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    queue: readonly QueuedActionVisual[]
+  ): void {
+    if (queue.length === 0) return;
+
+    const startX =
+      engine.pendingTarget && Number.isFinite(engine.pendingTarget.targetX)
+        ? engine.pendingTarget.targetX
+        : engine.chefX;
+    const startY =
+      engine.pendingTarget && Number.isFinite(engine.pendingTarget.targetY)
+        ? engine.pendingTarget.targetY
+        : engine.chefY;
+    if (!Number.isFinite(startX) || !Number.isFinite(startY)) return;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.38)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([4, 5]);
+    ctx.lineDashOffset = -(engine.simTime * 10);
+
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    let drewPoint = false;
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      let wx = item.x;
+      let wy = item.y;
+      if (item.kind === 'station') {
+        const st = engine.stations.find((s) => s.bp.id === item.id);
+        if (st) {
+          wx = st.bp.standX;
+          wy = st.bp.standY;
+        }
+      } else {
+        const tb = engine.rest.tables.find((t) => t.id === item.id);
+        if (tb) {
+          wx = tb.standX;
+          wy = tb.standY;
+        }
+      }
+      if (!Number.isFinite(wx) || !Number.isFinite(wy)) continue;
+      ctx.lineTo(wx, wy);
+      drewPoint = true;
+    }
+    if (drewPoint) {
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawActionQueueBadges(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    queue: readonly QueuedActionVisual[]
+  ): void {
+    if (queue.length === 0) return;
+
+    ctx.save();
+    ctx.font = '800 11px Fredoka, Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      let bx = item.x;
+      let by = item.y;
+
+      if (!Number.isFinite(bx) || !Number.isFinite(by)) {
+        if (item.kind === 'station') {
+          const st = engine.stations.find((s) => s.bp.id === item.id);
+          if (!st) continue;
+          bx = st.bp.x + st.bp.w - 8;
+          by = Math.max(58, st.bp.y + 8);
+        } else {
+          const tb = engine.rest.tables.find((t) => t.id === item.id);
+          if (!tb) continue;
+          bx = tb.x + 26;
+          by = Math.max(58, tb.y - 20);
+        }
+      }
+
+      // Offset side-by-side if the same station/table appears multiple times in the queue
+      let dupCount = 0;
+      for (let j = 0; j < i; j++) {
+        if (queue[j].kind === item.kind && queue[j].id === item.id) {
+          dupCount++;
+        }
+      }
+      bx = Math.max(16, Math.min(VISUAL_BIBLE.worldWidth - 16, bx - dupCount * 20));
+      by = Math.max(16, Math.min(VISUAL_BIBLE.worldHeight - 16, by));
+
+      ctx.fillStyle = '#FEF3C7';
+      ctx.strokeStyle = VISUAL_BIBLE.outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = VISUAL_BIBLE.outline;
+      ctx.fillText(String(i + 1), bx, by + 0.5);
+    }
     ctx.restore();
   }
 
