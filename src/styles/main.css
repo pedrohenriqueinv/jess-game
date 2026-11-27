@@ -286,6 +286,7 @@ h3,
 }
 
 .hud-bottom {
+  display: none;
   position: absolute;
   bottom: max(6px, env(safe-area-inset-bottom));
   left: max(8px, env(safe-area-inset-left));

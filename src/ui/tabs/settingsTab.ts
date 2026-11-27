@@ -54,9 +54,6 @@ export function renderSettingsTab(
         <strong class="font-title">Áudio &amp; Vibração</strong>
         <button type="button" class="tab-pill ${save.soundEnabled ? 'active' : ''}" id="set-sfx">🔊 Efeitos: ${save.soundEnabled ? 'Ligado' : 'Desligado'}</button>
         <button type="button" class="tab-pill ${save.musicEnabled ? 'active' : ''}" id="set-mus">🎵 Música: ${save.musicEnabled ? 'Ligada' : 'Desligada'}</button>
-        <button type="button" class="tab-pill active" id="set-mus-src">
-          ${save.musicSource === 'spotify' ? '🎧 Trilha: Playlist Spotify (Aleatória)' : '🎹 Trilha: Música do Jogo'}
-        </button>
         <div class="music-volume-row" style="width:100%">
           <label for="set-vol-slider">🔉 Volume</label>
           <input id="set-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? 0.28) * 100)}" aria-label="Volume da música" />
@@ -116,19 +113,7 @@ export function renderSettingsTab(
   body.querySelector('#set-mus')?.addEventListener('click', () => {
     save.musicEnabled = !save.musicEnabled;
     audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
-    if (save.musicEnabled && save.musicSource === 'game') audio.startMusic();
-    audio.tap();
-    persistSave(save);
-    onMusicChange?.();
-    refresh();
-  });
-  body.querySelector('#set-mus-src')?.addEventListener('click', () => {
-    save.musicSource = save.musicSource === 'spotify' ? 'game' : 'spotify';
-    audio.setMusicSource(save.musicSource);
-    audio.unlock();
-    if (save.musicEnabled && save.musicSource === 'game') {
-      audio.startMusic();
-    }
+    if (save.musicEnabled) audio.startMusic();
     audio.tap();
     persistSave(save);
     onMusicChange?.();

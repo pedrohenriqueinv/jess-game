@@ -409,15 +409,15 @@ async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
     if (tabId === 'settings') {
       const settingsInfo = await cdp.evalJson(`(() => {
         const btn = document.querySelector('.btn-danger');
-        const musSrc = document.querySelector('#set-mus-src');
+        const volSlider = document.querySelector('#set-vol-slider');
         if (!btn) return null;
         const cs = getComputedStyle(btn);
         return {
           color: cs.color,
           bg: cs.backgroundColor,
           bgImage: cs.backgroundImage,
-          hasMusSrc: Boolean(musSrc),
-          musSrcText: musSrc?.textContent?.trim() || ''
+          hasVolSlider: Boolean(volSlider),
+          volValue: volSlider?.value || ''
         };
       })()`);
       assert(settingsInfo !== null, `${label}: .btn-danger ausente na aba Configurações`);
@@ -425,36 +425,19 @@ async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
         settingsInfo.color === 'rgb(255, 255, 255)' || settingsInfo.color === 'rgb(254, 242, 242)',
         `${label}: .btn-danger deve usar texto branco de alto contraste (obteve ${settingsInfo.color})`
       );
-      assert(settingsInfo.hasMusSrc, `${label}: #set-mus-src ausente na aba Configurações`);
-      assert(
-        settingsInfo.musSrcText.includes('Spotify'),
-        `${label}: trilha padrão em #set-mus-src deve ser Spotify (obteve '${settingsInfo.musSrcText}')`
-      );
-      console.log(`  ✓ Configurações .btn-danger (${settingsInfo.color}) + trilha padrão Spotify OK`);
+      assert(settingsInfo.hasVolSlider, `${label}: #set-vol-slider ausente na aba Configurações`);
+      console.log(`  ✓ Configurações .btn-danger (${settingsInfo.color}) + volume (${settingsInfo.volValue}%) OK`);
     }
   }
   console.log(`  ✓ Navegação pelas 9 abas do Hub concluída com sucesso`);
 
-  // 4) Shift 1 — Music Dock Toggle + HUD Responsiveness + Independent Recipe Book + Pause Recipe Book
-  const dockReport = await cdp.evalJson(`(() => {
+  // 4) Shift 1 — Clean HUD (no floating music dock / no bottom-left hands bar) + HUD Responsiveness + Pause Recipe Book
+  const uiCleanReport = await cdp.evalJson(`(() => {
     const dock = document.getElementById('music-dock');
-    const toggle = document.getElementById('music-dock-toggle');
-    const nextBtn = document.getElementById('music-dock-next');
-    const sw = document.getElementById('music-dock-switch');
-    if (!dock || dock.classList.contains('hidden') || !sw || !toggle) return { ok: false };
-    const initialTitle = toggle.textContent?.trim() || '';
-    nextBtn?.click();
-    const afterShuffle = toggle.textContent?.trim() || '';
-    sw.click();
-    const afterGame = toggle.textContent?.trim() || '';
-    sw.click();
-    const backSpotify = toggle.textContent?.trim() || '';
-    return { ok: true, initialTitle, afterShuffle, afterGame, backSpotify };
+    const dockHidden = !dock || dock.classList.contains('hidden');
+    return { dockHidden };
   })()`);
-  assert(dockReport.ok, `${label}: #music-dock ausente ou oculto após login`);
-  assert(dockReport.afterGame.includes('Jogo'), `${label}: alternância para música do jogo falhou (${dockReport.afterGame})`);
-  assert(dockReport.backSpotify.includes('🎧'), `${label}: retorno para playlist Spotify falhou (${dockReport.backSpotify})`);
-  console.log(`  ✓ Music Dock OK (${dockReport.initialTitle} -> ${dockReport.afterGame} -> ${dockReport.backSpotify})`);
+  assert(uiCleanReport.dockHidden, `${label}: #music-dock deve permanecer oculto durante o jogo`);
 
   const startedShift1 = await cdp.evalJson(`(() => {
     const btn = document.querySelector('#btn-open-shift, #open-start-btn, #hub-start-btn, .modal-footer .btn-green, .hub-body .btn-green');
