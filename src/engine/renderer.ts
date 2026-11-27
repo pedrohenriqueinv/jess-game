@@ -133,8 +133,10 @@ export class GameRenderer {
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(this.scale, this.scale);
 
+    const reducedMotion = Boolean(engine.save.reducedMotion);
+
     // Subtle camera screen shake on impact / burn events
-    if (engine.screenShakeTimer > 0 && engine.screenShakeIntensity > 0) {
+    if (!reducedMotion && engine.screenShakeTimer > 0 && engine.screenShakeIntensity > 0) {
       const shakeX = Math.sin(engine.simTime * 79) * engine.screenShakeIntensity;
       const shakeY = Math.cos(engine.simTime * 67) * engine.screenShakeIntensity * 0.75;
       ctx.translate(shakeX, shakeY);
@@ -201,7 +203,16 @@ export class GameRenderer {
         const hasBurning = st.burners.some((b) => b.state === 'burning');
         const hasReady = !hasBurning && st.burners.some((b) => b.state === 'ready');
         if (hasBurning || hasReady) {
-          this.drawSmartBellPulse(ctx, st.bp.x, st.bp.y, st.bp.w, st.bp.h, hasBurning, engine.simTime);
+          this.drawSmartBellPulse(
+            ctx,
+            st.bp.x,
+            st.bp.y,
+            st.bp.w,
+            st.bp.h,
+            hasBurning,
+            engine.simTime,
+            reducedMotion
+          );
         }
       }
     }
@@ -260,10 +271,12 @@ export class GameRenderer {
           engine.rest,
           engine.save.decorations,
           item.table,
-          engine.dirtyTables.has(item.table.id)
+          engine.dirtyTables.has(item.table.id),
+          engine.simTime,
+          reducedMotion
         );
       } else if (item.kind === 'customer' && item.customer) {
-        this.drawCustomer(ctx, item.customer, engine.simTime);
+        this.drawCustomer(ctx, item.customer, engine.simTime, reducedMotion);
       } else if (item.kind === 'eating_plate' && item.customer) {
         this.drawEatingPlate(ctx, item.x!, item.plateY!, item.customer.order, engine.simTime);
       } else if (item.kind === 'staff' && item.staff) {
@@ -317,7 +330,7 @@ export class GameRenderer {
     // 7b. Subtle Modo Febre ("Ritmo Quente") warm-gold perimeter breathing frame (0 gradients!)
     const feverTimer = fb.feverTimer || 0;
     if (feverTimer > 0) {
-      this.drawFeverAmbience(ctx, feverTimer, engine.simTime);
+      this.drawFeverAmbience(ctx, feverTimer, engine.simTime, reducedMotion);
     }
 
     // 8. World-space UI ALWAYS crisp above lighting: Action queue badges, order bubbles, Clara indicator, speech, floating texts & guide arrow
@@ -326,6 +339,8 @@ export class GameRenderer {
     }
 
     const bubblePositions = engine.getResolvedOrderBubblePositions();
+    const featuredActive = Boolean(engine.forecast.featuredBonusActive);
+    const featuredDish = engine.forecast.featuredDish;
     for (const c of engine.customers) {
       if (c.state === 'waiting') {
         const bPos = bubblePositions.get(c.id);
@@ -334,7 +349,9 @@ export class GameRenderer {
           c,
           c.id === engine.selectedGuideCustomerId,
           engine.simTime,
-          bPos
+          bPos,
+          featuredActive && c.order === featuredDish,
+          reducedMotion
         );
         if (c.speechTimer > 0 && c.speechText) {
           const sx = bPos ? bPos.x : c.x + 18;
@@ -411,8 +428,17 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    if (engine.rest.id === 'diner' && engine.forecast.dayNumber === 1 && engine.dishesServed < 2) {
-      this.drawDay1GuideArrow(ctx, engine);
+    if (
+      engine.rest.id === 'diner' &&
+      engine.forecast.dayNumber === 1 &&
+      engine.forecast.shiftMode === 'normal' &&
+      engine.dishesServed < 2
+    ) {
+      this.drawDay1GuideArrow(ctx, engine, reducedMotion);
+      const guideText = engine.getDay1MicroGuide();
+      if (guideText) {
+        this.drawDay1MicroGuidePill(ctx, guideText);
+      }
     }
 
     ctx.restore();
@@ -421,9 +447,10 @@ export class GameRenderer {
   private drawFeverAmbience(
     ctx: CanvasRenderingContext2D,
     feverTimer: number,
-    time: number
+    time: number,
+    reducedMotion = false
   ): void {
-    const breath = 0.5 + 0.5 * Math.sin(time * 4.5);
+    const breath = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 4.5);
     const fade = Math.min(1, feverTimer / 0.45);
     const alpha = (0.18 + breath * 0.16) * fade;
     if (alpha <= 0.005) return;
@@ -674,9 +701,10 @@ export class GameRenderer {
     w: number,
     h: number,
     urgent: boolean,
-    time: number
+    time: number,
+    reducedMotion = false
   ): void {
-    const pulse = 0.5 + 0.5 * Math.sin(time * (urgent ? 12 : 6.5));
+    const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * (urgent ? 12 : 6.5));
     const expand = 5 + pulse * 4;
     ctx.save();
     // Soft outer ambient halo stroke
@@ -934,7 +962,12 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  private drawCustomer(ctx: CanvasRenderingContext2D, c: CustomerEntity, time: number): void {
+  private drawCustomer(
+    ctx: CanvasRenderingContext2D,
+    c: CustomerEntity,
+    time: number,
+    reducedMotion = false
+  ): void {
     const seated = c.state === 'waiting' || c.state === 'eating';
     const patienceRatio = c.patience / Math.max(1, c.maxPatience);
     const isImpatient = c.state === 'waiting' && patienceRatio < 0.35;
@@ -949,7 +982,7 @@ export class GameRenderer {
     let shakeX = 0;
 
     // Sit bounce animation
-    if (c.sitBounceTimer && c.sitBounceTimer > 0) {
+    if (!reducedMotion && c.sitBounceTimer && c.sitBounceTimer > 0) {
       const p = 1 - Math.min(1, c.sitBounceTimer / 0.45);
       const jump = Math.sin(p * Math.PI);
       bob += jump * 6.5;
@@ -958,13 +991,13 @@ export class GameRenderer {
     }
 
     // Happy reaction hop
-    if (c.reactionTimer && c.reactionTimer > 0 && c.reactionKind === 'happy') {
+    if (!reducedMotion && c.reactionTimer && c.reactionTimer > 0 && c.reactionKind === 'happy') {
       const hop = Math.abs(Math.sin(time * 14)) * 5.5;
       bob += hop;
     }
 
     // Impatient foot-tap / shiver
-    if (isImpatient) {
+    if (isImpatient && !reducedMotion) {
       shakeX = Math.sin(time * 24) * 1.2;
       bob += Math.abs(Math.sin(time * 10)) * 1.4;
     }
@@ -1107,7 +1140,9 @@ export class GameRenderer {
     c: CustomerEntity,
     isSelected = false,
     simTime = 0,
-    resolvedPos?: { x: number; y: number }
+    resolvedPos?: { x: number; y: number },
+    isFeatured = false,
+    reducedMotion = false
   ): void {
     const bx = resolvedPos
       ? resolvedPos.x
@@ -1118,7 +1153,7 @@ export class GameRenderer {
 
     const ratio = Math.max(0, Math.min(1, c.patience / Math.max(1, c.maxPatience)));
     const urgent = ratio < 0.28;
-    const pulse = urgent ? Math.sin(c.animPhase * 4) * 2 : 0;
+    const pulse = urgent && !reducedMotion ? Math.sin(c.animPhase * 4) * 2 : 0;
 
     ctx.save();
     ctx.translate(bx, by + pulse);
@@ -1211,6 +1246,22 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('?', badgeX, badgeY + 0.6);
+
+    // Crisp gold ★ badge for active "Especial da Casa" (+25%) dish (0 gradients!)
+    if (isFeatured) {
+      const fx = 25;
+      const fy = -1;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = VISUAL_BIBLE.outline;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = VISUAL_BIBLE.outline;
+      ctx.font = '800 8.5px Fredoka, Nunito, sans-serif';
+      ctx.fillText('★', fx, fy + 0.6);
+    }
 
     // Jewel-like beveled patience bar right below bubble (soft warm frame & light track)
     ctx.fillStyle = 'rgba(43, 27, 23, 0.22)';
@@ -1539,7 +1590,39 @@ export class GameRenderer {
     }
   }
 
-  private drawDay1GuideArrow(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+  private drawDay1MicroGuidePill(ctx: CanvasRenderingContext2D, text: string): void {
+    ctx.save();
+    ctx.font = '700 12px Fredoka, Nunito, sans-serif';
+    const key = `mguide:${text}`;
+    let w = this.speechWidthCache.get(key);
+    if (w === undefined) {
+      w = Math.min(440, ctx.measureText(text).width + 26);
+      if (this.speechWidthCache.size > 60) this.speechWidthCache.clear();
+      this.speechWidthCache.set(key, w);
+    }
+    const cx = VISUAL_BIBLE.worldWidth * 0.5;
+    const cy = 66;
+    const h = 24;
+    ctx.fillStyle = 'rgba(43, 27, 23, 0.84)';
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.88)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(cx - w * 0.5, cy - h * 0.5, w, h, h * 0.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFDF5';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, cy + 0.5, w - 16);
+    ctx.restore();
+  }
+
+  private drawDay1GuideArrow(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    reducedMotion = false
+  ): void {
     let targetPos: { x: number; y: number; dir: 'down' | 'left' } | null = null;
     const pointAtStation = (st: GameEngine['stations'][number], topOffset = 10) => {
       if (st.bp.type === 'ingredient' && st.bp.x < 500) {
@@ -1596,7 +1679,7 @@ export class GameRenderer {
       }
     }
     if (!targetPos) return;
-    const bounce = Math.sin(engine.simTime * 6) * 4.5;
+    const bounce = reducedMotion ? 0 : Math.sin(engine.simTime * 6) * 4.5;
     ctx.save();
     ctx.fillStyle = '#FACC15';
     ctx.strokeStyle = VISUAL_BIBLE.outline;

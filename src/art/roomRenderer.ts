@@ -3497,7 +3497,9 @@ export class RoomRenderer {
     rest: RestaurantDef,
     deco: DecorationLoadout,
     tb: TableBlueprint,
-    hasDirtyPlate: boolean
+    hasDirtyPlate: boolean,
+    simTime = 0,
+    reducedMotion = false
   ): void {
     const isVipMichelin = rest.id === 'michelin' && tb.id === 't3';
     const stamp = this.getOrCreateTableStamp(rest, deco, isVipMichelin);
@@ -3514,6 +3516,23 @@ export class RoomRenderer {
     }
 
     if (hasDirtyPlate) {
+      const pulse = reducedMotion ? 0.55 : 0.45 + 0.55 * Math.sin(simTime * 5.2);
+      ctx.save();
+      ctx.strokeStyle = '#FB923C';
+      ctx.globalAlpha = 0.22 + pulse * 0.22;
+      ctx.lineWidth = 4.0;
+      ctx.beginPath();
+      ctx.ellipse(tb.x, tb.y - 5.5, 24 + pulse * 2.2, 14.5 + pulse * 1.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FACC15';
+      ctx.globalAlpha = 0.58 + pulse * 0.34;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(tb.x, tb.y - 5.5, 21.2 + pulse * 1.2, 12.8 + pulse * 0.8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
       drawPorcelainPlate(ctx, tb.x, tb.y - 6, 17, 10, { dirty: true });
     }
   }

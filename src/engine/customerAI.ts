@@ -12,7 +12,7 @@ import {
 import { CustomerDef, CustomerDialogues, CUSTOMERS } from '../data/customers';
 import { getPetDef } from '../data/pets';
 import { getUnlockedRecipesForDay } from '../data/recipes';
-import { COIN_GAIN_MULTIPLIER } from './economy';
+import { COIN_GAIN_MULTIPLIER, computeDecorationCozyBonus } from './economy';
 
 export interface CustomerSystemHost {
   save: SaveData;
@@ -25,6 +25,7 @@ export interface CustomerSystemHost {
   timeElapsed: number;
   dayDuration: number;
   spawnTimer: number;
+  dirtyStallTimer: number;
   spawnedCount: number;
   nextCustomerId: number;
   dishesServed: number;
@@ -33,6 +34,9 @@ export interface CustomerSystemHost {
   comboTimer: number;
   dayCoins: number;
   isOvertimeBonus: boolean;
+  endlessLives: number;
+  endlessMaxLives: number;
+  endlessWave: number;
   selectedGuideCustomerId: number | null;
   ambientSpeechCooldown: number;
   cheeredCustomerIds: Set<number>;
@@ -120,10 +124,17 @@ export function spawnCustomerAt(
     return candidates[Math.floor(Math.random() * candidates.length)].id;
   };
 
-  // Regular customers ask for favorite dish if available in current restaurant!
+  // Regular customers ask for favorite dish if available, and Featured Dish (+25%) gets ~28% weight when active!
   const favAvailable = recipes.some((r) => r.id === custDef.favoriteDish);
+  const featuredAvailable =
+    Boolean(host.forecast.featuredBonusActive) &&
+    recipes.some((r) => r.id === host.forecast.featuredDish);
   const chosenRecipe =
-    favAvailable && Math.random() < 0.45 ? custDef.favoriteDish : pickRecipe();
+    featuredAvailable && Math.random() < 0.28
+      ? host.forecast.featuredDish
+      : favAvailable && Math.random() < 0.45
+        ? custDef.favoriteDish
+        : pickRecipe();
 
   const vipChance =
     host.rest.id === 'diner' && host.forecast.dayNumber === 1 && diff !== 'hard' && diff !== 'extreme'
@@ -144,9 +155,17 @@ export function spawnCustomerAt(
   if (host.save.staff.host.hired) {
     maxPatience *= host.save.staff.host.level >= 3 ? 1.3 : 1.2;
   }
+  const cozy = computeDecorationCozyBonus(host.save);
+  if (cozy.patiencePct > 0) {
+    maxPatience *= 1 + cozy.patiencePct / 100;
+  }
   if (diff === 'cozy') maxPatience *= 1.45;
   else if (diff === 'hard') maxPatience *= 0.78;
   else if (diff === 'extreme') maxPatience *= 0.68;
+
+  if (host.forecast.shiftMode === 'endless' && host.endlessWave > 1) {
+    maxPatience *= Math.max(0.72, 1 - (host.endlessWave - 1) * 0.03);
+  }
 
   if (isVip) {
     maxPatience *= 0.82;
@@ -198,27 +217,71 @@ export function spawnCustomerAt(
 export function updateCustomersSystem(host: CustomerSystemHost, dt: number): void {
   const rush = host.isRushHour();
   const diff = host.forecast.difficultyMode;
-  host.spawnTimer -= dt * (rush ? 1.55 : 1.0);
+  const isEndless = host.forecast.shiftMode === 'endless';
 
-  if (host.timeElapsed < host.dayDuration - 16) {
-    const freeTables = host.rest.tables.filter(
-      (t) => !host.dirtyTables.has(t.id) && !host.customers.some((c) => c.tableId === t.id)
-    );
-    const hasActiveInRoom = host.customers.some(
-      (c) => c.state === 'entering' || c.state === 'waiting'
-    );
+  // Leaving customers immediately release their table!
+  let freeTables = host.rest.tables.filter(
+    (t) =>
+      !host.dirtyTables.has(t.id) &&
+      !host.customers.some(
+        (c) =>
+          c.tableId === t.id &&
+          (c.state === 'entering' || c.state === 'waiting' || c.state === 'eating')
+      )
+  );
+  const activeInRoomCount = host.customers.filter(
+    (c) => c.state === 'entering' || c.state === 'waiting'
+  ).length;
+  const hasActiveInRoom = activeInRoomCount > 0;
+
+  let spawnDecayMult = rush ? 1.55 : 1.0;
+  if (isEndless && host.endlessWave > 1) {
+    spawnDecayMult *= Math.min(1.55, 1 + (host.endlessWave - 1) * 0.06);
+  }
+  if (activeInRoomCount === 1 && freeTables.length >= 2) {
+    spawnDecayMult *= host.save.activeDailyCard === 'combo_master' ? 1.65 : 1.45;
+  }
+  host.spawnTimer -= dt * spawnDecayMult;
+
+  const canSpawnByTime =
+    isEndless || host.timeElapsed < host.dayDuration - (hasActiveInRoom ? 6 : 4);
+
+  if (canSpawnByTime) {
+    if (freeTables.length === 0 && host.dirtyTables.size > 0 && !hasActiveInRoom) {
+      host.dirtyStallTimer += dt;
+      if (host.dirtyStallTimer >= 4.0) {
+        const oldestTableId = host.dirtyTables.values().next().value as string | undefined;
+        if (oldestTableId) {
+          host.dirtyTables.delete(oldestTableId);
+          const sink = host.stations.find((s) => s.bp.type === 'sink');
+          if (sink) {
+            sink.dirtyCount = (sink.dirtyCount || 0) + 1;
+          }
+          const releasedTb = host.rest.tables.find((t) => t.id === oldestTableId);
+          if (releasedTb) {
+            host.addFloat(releasedTb.x, releasedTb.y - 26, '✨ Mesa liberada!', '#FDE047');
+            freeTables = [releasedTb];
+          }
+          host.dirtyStallTimer = 0;
+          host.spawnTimer = 0;
+        }
+      }
+    } else {
+      host.dirtyStallTimer = 0;
+    }
 
     if (freeTables.length === 0) {
       host.spawnTimer = Math.max(0, host.spawnTimer);
     } else {
       if (!hasActiveInRoom) {
         // Anti-stall: never leave the dining room empty while time remains
-        host.spawnTimer = Math.min(host.spawnTimer, 1.4);
+        host.spawnTimer = Math.min(host.spawnTimer, 0.45);
       }
       if (host.spawnTimer <= 0) {
         const overtimeActive =
-          host.spawnedCount >= host.forecast.expectedCustomers ||
-          host.dishesServed >= host.forecast.expectedCustomers;
+          !isEndless &&
+          (host.spawnedCount >= host.forecast.expectedCustomers ||
+            host.dishesServed >= host.forecast.expectedCustomers);
         if (overtimeActive && !host.isOvertimeBonus) {
           host.isOvertimeBonus = true;
           host.setFeedback('⭐ Hora Extra! Cliente Bônus (+25% gorjeta)');
@@ -244,9 +307,16 @@ export function updateCustomersSystem(host: CustomerSystemHost, dt: number): voi
                 : rush
                   ? 5.2
                   : 8.0;
-        host.spawnTimer = overtimeActive ? Math.max(3.2, baseInterval * 0.85) : baseInterval;
+        const endlessScale = isEndless
+          ? Math.max(0.68, 1 - Math.max(0, host.endlessWave - 1) * 0.04)
+          : 1.0;
+        host.spawnTimer = overtimeActive
+          ? Math.max(3.2, baseInterval * 0.85)
+          : Math.max(2.6, baseInterval * endlessScale);
       }
     }
+  } else {
+    host.dirtyStallTimer = 0;
   }
 
   const diffDrainMult =
@@ -326,6 +396,16 @@ export function updateCustomersSystem(host: CustomerSystemHost, dt: number): voi
         host.customersLost++;
         host.combo = 0;
         host.comboTimer = 0;
+        if (isEndless) {
+          host.endlessLives = Math.max(0, host.endlessLives - 1);
+          host.addFloat(c.x, c.y - 42, '💔', '#EF4444');
+          host.triggerScreenShake(0.14, 2.5);
+          host.setFeedback(
+            host.endlessLives > 0
+              ? `💔 Cliente saiu! Restam ${host.endlessLives} vida(s).`
+              : '💔 Sem vidas restantes — fim da Noite de Correria!'
+          );
+        }
         if (diff === 'extreme') {
           const extremeLoss = Math.max(1, Math.round(15 * COIN_GAIN_MULTIPLIER));
           host.dayCoins = Math.max(0, host.dayCoins - extremeLoss);
@@ -344,7 +424,7 @@ export function updateCustomersSystem(host: CustomerSystemHost, dt: number): voi
           c.speechTimer = 1.8;
         }
         // Dirty plate mechanic starts from Day 2 onward!
-        if (host.forecast.dayNumber >= 2) {
+        if (host.forecast.dayNumber >= 2 || isEndless) {
           host.dirtyTables.add(c.tableId);
           const ps = host.stations.find((s) => s.bp.type === 'plate_stack');
           if (ps && (ps.cleanPlates || 0) > 1) {
@@ -353,7 +433,7 @@ export function updateCustomersSystem(host: CustomerSystemHost, dt: number): voi
         } else if (
           !host.customers.some((other) => other.state === 'entering' || other.state === 'waiting')
         ) {
-          host.spawnTimer = Math.min(host.spawnTimer, 1.4);
+          host.spawnTimer = Math.min(host.spawnTimer, 0.45);
         }
       }
     } else {
@@ -376,16 +456,23 @@ export function updateCustomersSystem(host: CustomerSystemHost, dt: number): voi
     );
     if (candidates.length > 0) {
       const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-      const cat: keyof CustomerDialogues =
-        chosen.state === 'eating'
-          ? 'eating'
-          : chosen.patience / Math.max(1, chosen.maxPatience) < 0.35
-            ? 'impatient'
-            : 'waiting';
-      const line = pickCustomerDialogue(chosen.animalId, cat);
-      if (line) {
-        chosen.speechText = line;
+      const hasCornerDeco = (host.save.decorations?.cornerItems?.length || 0) > 0;
+      const isPatient = chosen.patience / Math.max(1, chosen.maxPatience) >= 0.35;
+      if (hasCornerDeco && isPatient && Math.random() < 0.14) {
+        chosen.speechText = 'Que cantinho lindo! ✨';
         chosen.speechTimer = 1.9;
+      } else {
+        const cat: keyof CustomerDialogues =
+          chosen.state === 'eating'
+            ? 'eating'
+            : !isPatient
+              ? 'impatient'
+              : 'waiting';
+        const line = pickCustomerDialogue(chosen.animalId, cat);
+        if (line) {
+          chosen.speechText = line;
+          chosen.speechTimer = 1.9;
+        }
       }
       host.ambientSpeechCooldown = 5.5 + Math.random() * 3.0;
     } else {

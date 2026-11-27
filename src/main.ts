@@ -33,6 +33,12 @@ let modalEpoch = 0;
 const renderer = new GameRenderer(canvas);
 let siteUnlocked = false;
 
+function syncReducedMotionClass(): void {
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('reduced-motion', Boolean(save.reducedMotion));
+  }
+}
+
 function syncMusicPlayback(triggerPlay = false): void {
   audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
   audio.setMusicVolume(save.musicVolume ?? 0.28);
@@ -301,7 +307,9 @@ function openPauseModal(): void {
                 <input id="p-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? 0.28) * 100)}" aria-label="Volume da música" />
                 <span id="p-vol-label" class="music-vol-pct">${Math.round((save.musicVolume ?? 0.28) * 100)}%</span>
               </div>
-              <button class="btn-wood btn-danger" id="p-end" style="min-height:44px">🏁 Encerrar Dia Agora</button>
+              <button class="btn-wood btn-danger" id="p-end" style="min-height:44px">
+                ${engine?.forecast.shiftMode === 'endless' ? '🏁 Encerrar Noite Agora' : '🏁 Encerrar Dia Agora'}
+              </button>
             </div>
           </div>
         </div>
@@ -395,6 +403,7 @@ async function openHub(tab: 'open' | 'upgrades' = 'open'): Promise<void> {
     () => startShift(),
     () => {
       save = resetSave();
+      syncReducedMotionClass();
       renderer.setQuality(save.graphicsQuality || 'high');
       syncMusicPlayback(false);
       hubModal.close();
@@ -413,6 +422,7 @@ function startShift(): void {
   stopLoop();
   pauseModalOpen = false;
   bgPreviewEngine = null;
+  syncReducedMotionClass();
   renderer.setQuality(save.graphicsQuality || 'high');
   audio.setMusicTheme(save.currentRestaurant);
   const forecast = buildForecast(save);
@@ -505,6 +515,106 @@ canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
 });
 
+// P0 Silent Desktop Keyboard Shortcuts (invisible on mobile, zero extra UI)
+window.addEventListener('keydown', (e) => {
+  if (!siteUnlocked || e.ctrlKey || e.metaKey || e.altKey) return;
+  const active = document.activeElement as HTMLElement | null;
+  if (
+    active &&
+    (active.tagName === 'INPUT' ||
+      active.tagName === 'TEXTAREA' ||
+      active.tagName === 'SELECT' ||
+      active.isContentEditable)
+  ) {
+    return;
+  }
+
+  const code = e.code;
+
+  if (code === 'KeyM') {
+    if (e.repeat) return;
+    e.preventDefault();
+    save.musicEnabled = !save.musicEnabled;
+    if (save.musicEnabled) audio.unlock();
+    persistSave(save);
+    syncMusicPlayback(save.musicEnabled);
+    if (pauseModalOpen) {
+      openPauseModal();
+    }
+    return;
+  }
+
+  if (code === 'Escape' || code === 'KeyP') {
+    if (e.repeat) return;
+    if (pauseModalOpen) {
+      e.preventDefault();
+      audio.tap();
+      resumeShift();
+      return;
+    }
+    if (engine && !engine.shiftEnded) {
+      if (code === 'Escape' && (hud.isRecipeBookOpen() || engine.selectedGuideCustomerId !== null)) {
+        e.preventDefault();
+        audio.tap();
+        hud.closeRecipeBook();
+        engine.closeRecipeGuide();
+        return;
+      }
+      if (!engine.paused) {
+        e.preventDefault();
+        audio.tap();
+        pauseShift();
+      }
+    }
+    return;
+  }
+
+  if (!engine || engine.paused || engine.shiftEnded || pauseModalOpen) return;
+
+  if (code === 'KeyR') {
+    if (e.repeat) return;
+    e.preventDefault();
+    audio.tap();
+    engine.closeRecipeGuide();
+    const restId = save.currentRestaurant;
+    hud.toggleRecipeBook(
+      restId,
+      getRestaurantDay(save, restId),
+      engine.getAvailableKitchenItems(),
+      getRestaurantDisplayName(restId, save)
+    );
+    return;
+  }
+
+  if (code === 'Space') {
+    if (e.repeat) return;
+    if (engine.claraAbilityReady) {
+      e.preventDefault();
+      audio.unlock();
+      engine.triggerClaraAbility();
+    }
+    return;
+  }
+
+  if (
+    code === 'Digit1' ||
+    code === 'Digit2' ||
+    code === 'Digit3' ||
+    code === 'Digit4' ||
+    code === 'Digit5'
+  ) {
+    if (e.repeat) return;
+    const idx = Number(code.charAt(5)) - 1;
+    const pantryStations = engine.stations.filter((s) => s.bp.type === 'ingredient');
+    const st = pantryStations[idx];
+    if (st) {
+      e.preventDefault();
+      audio.unlock();
+      engine.handleWorldTap(st.bp.x + st.bp.w * 0.5, st.bp.y + st.bp.h * 0.5);
+    }
+  }
+});
+
 function handleAppHide(): void {
   persistSave(save);
   audio.suspendForBackground();
@@ -545,6 +655,7 @@ window.addEventListener('orientationchange', () => {
 });
 
 async function bootstrap(): Promise<void> {
+  syncReducedMotionClass();
   renderer.setQuality(save.graphicsQuality || 'high');
   renderer.resize();
   checkOrientation();

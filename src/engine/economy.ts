@@ -4,14 +4,62 @@ import {
   DayForecast,
   DifficultyMode,
   RestaurantDef,
+  RestaurantId,
   SaveData,
-  ShiftEventType
+  ShiftEventType,
+  ShiftMode
 } from '../core/types';
 import { getUnlockedRecipesForDay } from '../data/recipes';
 import { RESTAURANTS } from '../data/restaurants';
 
 /** Global -60% coin gain multiplier applied across all shift earnings. */
 export const COIN_GAIN_MULTIPLIER = 0.4;
+
+export function isEndlessUnlocked(save: SaveData, restId: RestaurantId = save.currentRestaurant): boolean {
+  return (save.restaurantDays?.[restId] || 1) >= 3;
+}
+
+export function computeNetworkPrestigeBonus(save: SaveData): {
+  eligibleCount: number;
+  bonusPct: number;
+  multiplier: number;
+} {
+  const unlocked = Array.isArray(save.unlockedRestaurants) ? save.unlockedRestaurants : [];
+  let eligibleCount = 0;
+  for (const id of unlocked) {
+    if (id === save.currentRestaurant) continue;
+    if ((save.restaurantDays?.[id] || 1) >= 4) {
+      eligibleCount++;
+    }
+  }
+  const bonusPct = Math.min(36, eligibleCount * 6);
+  return {
+    eligibleCount,
+    bonusPct,
+    multiplier: (100 + bonusPct) / 100
+  };
+}
+
+export function computeDecorationCozyBonus(save: SaveData): {
+  points: number;
+  patiencePct: number;
+  tipPct: number;
+} {
+  const deco = save.decorations;
+  if (!deco) {
+    return { points: 0, patiencePct: 0, tipPct: 0 };
+  }
+  let points = 0;
+  if (deco.floor && deco.floor !== 'floor_default') points += 1;
+  if (deco.wall && deco.wall !== 'wall_default') points += 1;
+  if (deco.table && deco.table !== 'table_default') points += 1;
+  if (Array.isArray(deco.cornerItems)) {
+    points += deco.cornerItems.length;
+  }
+  const patiencePct = Math.min(10, points * 2);
+  const tipPct = Math.min(8, Math.round(points * 1.5));
+  return { points, patiencePct, tipPct };
+}
 
 export function computeDishCoins(
   basePrice: number,
@@ -102,10 +150,15 @@ export function calculateDayStars(
   return 1;
 }
 
-export function buildForecast(save: SaveData): DayForecast {
+export function buildForecast(save: SaveData, shiftMode?: ShiftMode): DayForecast {
   const restId = save.currentRestaurant;
   const dayNum = getRestaurantDay(save, restId);
   const difficultyMode: DifficultyMode = save.difficultyMode || 'normal';
+  const requestedMode: ShiftMode = shiftMode ?? save.selectedShiftMode ?? 'normal';
+  const resolvedShiftMode: ShiftMode =
+    requestedMode === 'endless' && isEndlessUnlocked(save, restId) ? 'endless' : 'normal';
+  const networkPrestige = computeNetworkPrestigeBonus(save);
+  const featuredBonusActive = dayNum >= 2 || (save.daysCompleted || 0) > 0;
   const rest: RestaurantDef = RESTAURANTS[restId];
   const recipes = getUnlockedRecipesForDay(restId, dayNum);
   const featured = recipes[(dayNum - 1) % recipes.length]?.id || rest.recipes[0];
@@ -177,6 +230,9 @@ export function buildForecast(save: SaveData): DayForecast {
     shiftEvent,
     shiftEventTitle,
     shiftEventDescription,
-    challenge: challenges[(dayNum - 1) % challenges.length]
+    challenge: challenges[(dayNum - 1) % challenges.length],
+    shiftMode: resolvedShiftMode,
+    networkPrestigePct: networkPrestige.bonusPct,
+    featuredBonusActive
   };
 }

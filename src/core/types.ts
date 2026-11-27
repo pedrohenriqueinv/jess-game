@@ -1,5 +1,6 @@
 export type ControlMode = 'walk' | 'teleport';
 export type DifficultyMode = 'cozy' | 'normal' | 'hard' | 'extreme';
+export type ShiftMode = 'normal' | 'endless';
 export type GraphicsQuality = 'high' | 'medium' | 'low';
 export type MusicSource = 'spotify' | 'game';
 export type DailyCardId =
@@ -371,6 +372,58 @@ export interface CustomerProgress {
   chapter: 0 | 1 | 2 | 3;
 }
 
+export interface RestaurantRecord {
+  bestCoins: number;
+  bestDishes: number;
+  bestEndlessDishes: number;
+}
+
+export interface PlayerRecords {
+  bestCombo: number;
+  bestDayCoins: number;
+  bestDishesInDay: number;
+  bestEndlessDishes: number;
+  bestEndlessScore: number;
+  bestByRestaurant: Partial<Record<RestaurantId, RestaurantRecord>>;
+}
+
+export interface SelectedGuideInfo {
+  customerId: number;
+  customerName: string;
+  animalId: AnimalId;
+  order: ItemId;
+}
+
+export interface HudSnapshot {
+  timeLeft: number;
+  totalTime: number;
+  dayCoins: number;
+  dayTips: number;
+  dishesServed: number;
+  expectedCustomers: number;
+  combo: number;
+  holding: ItemId[];
+  tutorialHint: string;
+  actionFeedback: string;
+  isRush: boolean;
+  selectedGuide: SelectedGuideInfo | null;
+  kitchenItems: ItemId[];
+  difficultyMode: DifficultyMode;
+  shiftEvent: ShiftEventType;
+  shiftEventTitle?: string;
+  isOvertime: boolean;
+  overtimeDishes: number;
+  maxCarry: number;
+  feverPct?: number;
+  feverActive?: boolean;
+  feverTimeLeft?: number;
+  shiftMode: ShiftMode;
+  endlessLives: number;
+  endlessMaxLives: number;
+  endlessWave: number;
+  tutorialGuideText: string;
+}
+
 export interface SaveData {
   version: 1 | 2;
   initialized: boolean;
@@ -413,6 +466,9 @@ export interface SaveData {
   unlockedPets: PetId[];
   activeDailyCard?: DailyCardId | null;
   perfectStreak?: number;
+  reducedMotion: boolean;
+  records: PlayerRecords;
+  selectedShiftMode: ShiftMode;
 }
 
 export interface DailyChallenge {
@@ -437,6 +493,9 @@ export interface DayForecast {
   shiftEventTitle?: string;
   shiftEventDescription?: string;
   challenge: DailyChallenge;
+  shiftMode: ShiftMode;
+  networkPrestigePct: number;
+  featuredBonusActive: boolean;
 }
 
 export interface DaySummaryResult {
@@ -463,6 +522,9 @@ export interface DaySummaryResult {
   streakBonus?: number;
   feverActivations?: number;
   perfectCooks?: number;
+  shiftMode: ShiftMode;
+  endlessWave?: number;
+  newRecordLabels: string[];
 }
 
 export interface BurnerSlot {
