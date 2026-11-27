@@ -1,11 +1,12 @@
 import './styles/main.css';
 import { sprites } from './art/spriteLoader';
 import { audio, DEFAULT_MUSIC_VOLUME } from './core/audio';
-import { getRestaurantDay, loadSave, persistSave, resetSave } from './core/save';
+import { createDefaultSave, getRestaurantDay, loadSave, persistSave, resetSave } from './core/save';
 import { DaySummaryResult, GraphicsQuality, ItemId, SaveData } from './core/types';
 import { getUnlockedRecipesForDay } from './data/recipes';
 import { getRestaurantDisplayName } from './data/restaurants';
 import { buildForecast, GameEngine, HudSnapshot } from './engine/gameEngine';
+import { captureShift, restoreShift } from './engine/checkpoint';
 import { GameRenderer } from './engine/renderer';
 import { HudView } from './ui/hud';
 import { openPasswordGate } from './ui/passwordGate';
@@ -32,6 +33,59 @@ let modalEpoch = 0;
 
 const renderer = new GameRenderer(canvas);
 let siteUnlocked = false;
+let practice = false;
+let checkpointAt = 0;
+let storedTurn = false;
+
+function lostShiftOwnership(): boolean {
+  if (!storedTurn || !save.activeShiftId || practice) return false;
+  const latest = loadSave();
+  if (latest.activeShiftId === save.activeShiftId) return false;
+  save = latest;
+  stopLoop();
+  engine = null;
+  skipLesson.hidden = true;
+  void showTitle();
+  return true;
+}
+
+function saveTurn(): void {
+  if (lostShiftOwnership()) return;
+  if (!engine || engine.shiftEnded || practice) return;
+  save.activeShift = captureShift(engine);
+  checkpointAt = engine.simTime;
+  storedTurn = persistSave(save);
+}
+
+const skipLesson = document.createElement('button');
+skipLesson.type = 'button';
+skipLesson.textContent = 'Pular tutorial';
+skipLesson.className = 'btn-wood skip-lesson';
+skipLesson.hidden = true;
+canvas.parentElement!.appendChild(skipLesson);
+
+function leavePractice(): void {
+  practice = false;
+  skipLesson.hidden = true;
+  void openHub('open');
+}
+
+function endLesson(): void {
+  if (!engine) return;
+  if (practice) {
+    leavePractice();
+    return;
+  }
+  engine.lessonActive = false;
+  save.lessonPending = false;
+  saveTurn();
+  skipLesson.hidden = true;
+  engine?.flushHud();
+}
+
+skipLesson.addEventListener('click', () => {
+  if (engine?.lessonActive && !engine.paused) endLesson();
+});
 
 function syncReducedMotionClass(): void {
   if (typeof document !== 'undefined' && document.body) {
@@ -113,7 +167,15 @@ function tickLoop(now: number): void {
   }
   const dt = Math.min(0.05, Math.max(0, (now - lastFrameTime) / 1000));
   lastFrameTime = now;
+  const guided = engine.lessonActive;
   engine.update(dt);
+  if (!engine || engine.shiftEnded) return;
+  if (!practice && engine.simTime - checkpointAt >= 4) saveTurn();
+  if (!engine) return;
+  if (guided && !engine.lessonActive) {
+    endLesson();
+    if (!engine) return;
+  }
   renderer.render(engine);
 
   if (engine && !engine.paused && !engine.shiftEnded && !document.hidden) {
@@ -135,7 +197,9 @@ const hud = new HudView(
   () => save.controlMode,
   () => {
     save.controlMode = save.controlMode === 'walk' ? 'teleport' : 'walk';
-    persistSave(save);
+    if (practice && engine) engine.save.controlMode = save.controlMode;
+    if (practice) persistSave(save);
+    else saveTurn();
     audio.tap();
     engine?.flushHud();
   },
@@ -151,10 +215,10 @@ const hud = new HudView(
     if (!engine || engine.shiftEnded) return;
     audio.tap();
     engine.closeRecipeGuide();
-    const restId = save.currentRestaurant;
+    const restId = engine.rest.id;
     hud.toggleRecipeBook(
       restId,
-      getRestaurantDay(save, restId),
+      engine.forecast.dayNumber,
       engine.getAvailableKitchenItems(),
       getRestaurantDisplayName(restId, save)
     );
@@ -196,6 +260,7 @@ dismissRotate.addEventListener('click', () => {
 function pauseShift(): void {
   if (!engine || engine.shiftEnded) return;
   engine.paused = true;
+  skipLesson.hidden = true;
   audio.setPaused(true);
   stopLoop();
   renderer.render(engine);
@@ -209,6 +274,7 @@ function resumeShift(): void {
   overlayRoot.innerHTML = '';
   if (engine && !engine.shiftEnded) {
     engine.paused = false;
+    skipLesson.hidden = !engine.lessonActive;
     audio.unlock();
     audio.setPaused(false);
     if (save.musicEnabled) audio.startMusic();
@@ -231,8 +297,8 @@ function openPauseModal(): void {
 
   const renderPause = () => {
     if (showingRecipes) {
-      const restId = save.currentRestaurant;
-      const dayNum = getRestaurantDay(save, restId);
+      const restId = engine ? engine.rest.id : save.currentRestaurant;
+      const dayNum = engine ? engine.forecast.dayNumber : getRestaurantDay(save, restId);
       const unlocked = getUnlockedRecipesForDay(restId, dayNum);
       const kitchenItems = engine ? engine.getAvailableKitchenItems() : [];
       const { html, activeDishId } = renderBookMode(
@@ -327,7 +393,9 @@ function openPauseModal(): void {
     });
     overlayRoot.querySelector('#p-ctrl')?.addEventListener('click', () => {
       save.controlMode = save.controlMode === 'walk' ? 'teleport' : 'walk';
-      persistSave(save);
+      if (practice && engine) engine.save.controlMode = save.controlMode;
+      if (practice) persistSave(save);
+      else saveTurn();
       audio.tap();
       resumeShift();
     });
@@ -382,6 +450,7 @@ function openPauseModal(): void {
 
 async function openHub(tab: 'open' | 'upgrades' = 'open'): Promise<void> {
   const epoch = ++modalEpoch;
+  skipLesson.hidden = true;
   stopLoop();
   pauseModalOpen = false;
   engine = null;
@@ -402,7 +471,7 @@ async function openHub(tab: 'open' | 'upgrades' = 'open'): Promise<void> {
   hubModal.open(
     save,
     tab,
-    () => startShift(),
+    (rehearse = false) => startShift(rehearse),
     () => {
       save = resetSave();
       syncReducedMotionClass();
@@ -419,23 +488,38 @@ async function openHub(tab: 'open' | 'upgrades' = 'open'): Promise<void> {
   );
 }
 
-function startShift(): void {
+function startShift(rehearse = false): void {
+  practice = rehearse;
   ++modalEpoch;
   stopLoop();
   pauseModalOpen = false;
   bgPreviewEngine = null;
   syncReducedMotionClass();
   renderer.setQuality(save.graphicsQuality || 'high');
-  audio.setMusicTheme(save.currentRestaurant);
-  const forecast = buildForecast(save);
+  const shiftSave = rehearse ? createDefaultSave() : save;
+  if (rehearse) {
+    shiftSave.controlMode = save.controlMode;
+    shiftSave.chef = save.chef;
+    shiftSave.reducedMotion = save.reducedMotion;
+  }
+  audio.setMusicTheme(shiftSave.currentRestaurant);
+  const forecast = buildForecast(shiftSave);
 
   engine = new GameEngine(
-    save,
+    shiftSave,
     forecast,
     (snap: HudSnapshot) => {
       hud.render(snap, save.coins, save.reputation);
     },
     async (result: DaySummaryResult) => {
+      skipLesson.hidden = true;
+      if (practice) {
+        leavePractice();
+        return;
+      }
+      if (lostShiftOwnership()) return;
+      save.activeShiftId = undefined;
+      save.activeShift = undefined;
       const sumEpoch = modalEpoch;
       stopLoop();
       persistSave(save);
@@ -455,13 +539,27 @@ function startShift(): void {
     }
   );
 
+  const recovered = !rehearse && !!save.activeShift && restoreShift(engine, save.activeShift);
+  if (!recovered && (rehearse || save.lessonPending)) engine.beginLesson();
+  checkpointAt = engine.simTime;
+  if (!rehearse) {
+    save.activeShiftId =
+      typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    save.activeShift = captureShift(engine);
+    storedTurn = persistSave(save);
+  }
+  skipLesson.hidden = !engine.lessonActive;
   hud.show();
   audio.unlock();
   audio.setPaused(false);
   syncMusicPlayback(true);
   renderer.resize();
+  engine.flushHud();
   renderer.render(engine);
-  startLoop();
+  if (recovered) pauseShift();
+  else startLoop();
 }
 
 async function showTitle(): Promise<void> {
@@ -474,11 +572,12 @@ async function showTitle(): Promise<void> {
   audio.setMusicTheme(save.currentRestaurant);
   syncMusicPlayback(save.musicEnabled);
 
-  const forecast = buildForecast(save);
-  bgPreviewEngine = new GameEngine(save, forecast, () => {}, () => {});
-  bgPreviewEngine.paused = true;
-  renderer.resize();
-  renderer.render(bgPreviewEngine);
+  if (save.initialized && !save.lessonPending) {
+    bgPreviewEngine = new GameEngine(save, buildForecast(save), () => {}, () => {});
+    bgPreviewEngine.paused = true;
+    renderer.resize();
+    renderer.render(bgPreviewEngine);
+  }
 
   const titleScreen = await getTitleScreen();
   if (epoch !== modalEpoch) return;
@@ -488,7 +587,8 @@ async function showTitle(): Promise<void> {
     () => {
       audio.unlock();
       syncMusicPlayback(save.musicEnabled);
-      void openHub('open');
+      if (save.lessonPending || save.activeShift) startShift();
+      else void openHub('open');
     },
     (q) => {
       renderer.setQuality(q);
@@ -509,14 +609,35 @@ window.addEventListener('touchstart', unlockOnGesture, { passive: true });
 window.addEventListener('keydown', unlockOnGesture, { passive: true });
 
 // Pointer Events (unified touch, pen, mouse) with primary-pointer & iOS callout/zoom guards
+let contact: { id: number; x: number; y: number } | null = null;
 canvas.addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary) return;
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (e.cancelable) e.preventDefault();
+  if (!e.isPrimary || e.button !== 0 || !engine || engine.paused || engine.shiftEnded) return;
   audio.unlock();
-  if (!engine || engine.paused || engine.shiftEnded) return;
+  contact = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  try {
+    canvas.setPointerCapture(e.pointerId);
+  } catch {
+    // ignore synthetic/unsupported pointer capture
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  const start = contact;
+  if (!start || start.id !== e.pointerId) return;
+  contact = null;
+  if (
+    document.elementFromPoint(e.clientX, e.clientY) !== canvas ||
+    Math.hypot(start.x - e.clientX, start.y - e.clientY) > 22
+  ) {
+    return;
+  }
   const pt = renderer.clientToWorld(e.clientX, e.clientY);
-  engine.handleWorldTap(pt.x, pt.y);
+  engine?.handleWorldTap(pt.x, pt.y);
+});
+canvas.addEventListener('lostpointercapture', () => {
+  contact = null;
+});
+canvas.addEventListener('pointercancel', () => {
+  contact = null;
 });
 
 canvas.addEventListener('contextmenu', (e) => {
@@ -584,10 +705,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     audio.tap();
     engine.closeRecipeGuide();
-    const restId = save.currentRestaurant;
+    const restId = engine.rest.id;
     hud.toggleRecipeBook(
       restId,
-      getRestaurantDay(save, restId),
+      engine.forecast.dayNumber,
       engine.getAvailableKitchenItems(),
       getRestaurantDisplayName(restId, save)
     );
@@ -624,7 +745,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 function handleAppHide(): void {
-  persistSave(save);
+  if (engine && !engine.shiftEnded && !practice) saveTurn();
+  else persistSave(save);
+  skipLesson.hidden = true;
   audio.suspendForBackground();
   stopLoop();
   if (engine && !engine.paused && !engine.shiftEnded) {
@@ -667,13 +790,17 @@ async function bootstrap(): Promise<void> {
   renderer.setQuality(save.graphicsQuality || 'high');
   renderer.resize();
   checkOrientation();
-  await sprites.preloadAll();
+  const warmKitchen = () => {
+    void sprites.preloadAll();
+  };
+  requestAnimationFrame(() => requestAnimationFrame(warmKitchen));
   audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
   audio.setMusicVolume(save.musicVolume ?? DEFAULT_MUSIC_VOLUME);
   audio.setMusicSource('game');
   await openPasswordGate(overlayRoot);
   siteUnlocked = true;
-  await showTitle();
+  if (save.activeShift) startShift();
+  else await showTitle();
 }
 
 void bootstrap();

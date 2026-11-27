@@ -427,6 +427,9 @@ export interface HudSnapshot {
 export interface SaveData {
   version: 1 | 2 | 3;
   initialized: boolean;
+  lessonPending?: boolean;
+  activeShift?: string;
+  activeShiftId?: string;
   playerName: string;
   restaurantName: string;
   favoriteAnimal: AnimalId;

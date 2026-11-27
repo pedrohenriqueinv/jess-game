@@ -38,7 +38,7 @@ export class HubModal {
   public open(
     save: SaveData,
     initialTab: HubTab,
-    onStartDay: () => void,
+    onStartDay: (practice?: boolean) => void,
     onResetSave: () => void,
     onQualityChange?: (q: GraphicsQuality) => void,
     onMusicChange?: () => void
@@ -63,7 +63,7 @@ export class HubModal {
 
   private render(
     save: SaveData,
-    onStartDay: () => void,
+    onStartDay: (practice?: boolean) => void,
     onResetSave: () => void,
     preserveBodyScroll = false,
     animateOpen = false
@@ -265,7 +265,11 @@ export class HubModal {
           onResetSave,
           this.onQualityChange,
           refreshSameScroll,
-          this.onMusicChange
+          this.onMusicChange,
+          () => {
+            this.close();
+            onStartDay(true);
+          }
         );
         break;
     }

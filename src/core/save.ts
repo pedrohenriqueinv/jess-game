@@ -262,6 +262,7 @@ export function createDefaultSave(): SaveData {
   return {
     version: 3,
     initialized: false,
+    lessonPending: true,
     playerName: 'Chef Bia',
     restaurantName: 'Bistrô do Bairro',
     favoriteAnimal: 'cat_orange',
@@ -346,7 +347,7 @@ export function createDefaultSave(): SaveData {
       fox: { visits: 0, chapter: 0 },
       dog: { visits: 0, chapter: 0 }
     },
-    controlMode: 'walk',
+    controlMode: typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 ? 'teleport' : 'walk',
     difficultyMode: 'normal',
     graphicsQuality: 'high',
     soundEnabled: true,
@@ -358,7 +359,7 @@ export function createDefaultSave(): SaveData {
       kind: 'equipment',
       id: 'cooking_lv2',
       label: 'Fogão 2 Bocas Vermelho',
-      targetCoins: 120
+      targetCoins: 68
     },
     bestStars: {},
     claimedAchievements: [],
@@ -437,7 +438,12 @@ export function sanitizeSaveObject(rawParsed: unknown): SaveData {
           Number.isFinite(parsed.pinnedGoal.targetCoins)
         ? {
             ...parsed.pinnedGoal,
-            targetCoins: Math.max(0, Math.floor(parsed.pinnedGoal.targetCoins))
+            targetCoins:
+              parsed.currentRestaurant === 'diner' &&
+              parsed.pinnedGoal.id === 'cooking_lv2' &&
+              parsed.pinnedGoal.targetCoins === 120
+                ? 68
+                : Math.max(0, Math.floor(parsed.pinnedGoal.targetCoins))
           }
         : def.pinnedGoal;
 
@@ -453,6 +459,12 @@ export function sanitizeSaveObject(rawParsed: unknown): SaveData {
   return {
     ...def,
     version: 3,
+    activeShiftId: typeof parsed.activeShiftId === 'string' ? parsed.activeShiftId : undefined,
+    activeShift:
+      typeof parsed.activeShift === 'string' && parsed.activeShift.length <= 200000
+        ? parsed.activeShift
+        : undefined,
+    lessonPending: parsed.lessonPending === true || (!parsed.initialized && parsed.lessonPending !== false),
     initialized: typeof parsed.initialized === 'boolean' ? parsed.initialized : def.initialized,
     playerName:
       typeof parsed.playerName === 'string' && parsed.playerName.trim()
@@ -494,7 +506,12 @@ export function sanitizeSaveObject(rawParsed: unknown): SaveData {
     unlockedDecorations: sanitizeStringArray(parsed.unlockedDecorations, def.unlockedDecorations),
     recipeCounts: sanitizeNumberMap(parsed.recipeCounts),
     customerProgress,
-    controlMode: parsed.controlMode === 'teleport' ? 'teleport' : 'walk',
+    controlMode:
+      parsed.controlMode === 'walk'
+        ? 'walk'
+        : parsed.controlMode === 'teleport'
+          ? 'teleport'
+          : def.controlMode,
     difficultyMode: VALID_DIFFICULTIES.includes(parsed.difficultyMode as DifficultyMode)
       ? (parsed.difficultyMode as DifficultyMode)
       : def.difficultyMode,
@@ -569,6 +586,8 @@ function base64ToUtf8(b64: string): string {
 
 export function exportSaveToCode(save: SaveData): string {
   const clean = sanitizeSaveObject(save);
+  delete clean.activeShift;
+  delete clean.activeShiftId;
   return `${SAVE_CODE_PREFIX}${utf8ToBase64(JSON.stringify(clean))}`;
 }
 
@@ -641,12 +660,14 @@ export function loadSave(): SaveData {
   }
 }
 
-export function persistSave(save: SaveData): void {
+export function persistSave(save: SaveData): boolean {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (typeof window === 'undefined' || !window.localStorage) return false;
     window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    return true;
   } catch {
-    // ignore storage errors (e.g., iOS Safari Private Browsing or quota exceeded)
+    // Private browsing or quota exhaustion may make the shift memory-only.
+    return false;
   }
 }
 

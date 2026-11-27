@@ -23,7 +23,8 @@ export function renderSettingsTab(
   onResetSave: () => void,
   onQualityChange: ((q: GraphicsQuality) => void) | undefined,
   refresh: () => void,
-  onMusicChange?: () => void
+  onMusicChange?: () => void,
+  onPractice?: () => void
 ): void {
   const supportsVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
   const qualOpts: { id: GraphicsQuality; label: string }[] = [
@@ -42,6 +43,11 @@ export function renderSettingsTab(
 
   body.innerHTML = `
     <div class="grid-cards grid-cards-wide">
+      <div class="parchment-card">
+        <label class="ui-field-label">Nome da chef<input class="ui-input" id="chef-name" maxlength="18" value="${escapeHtml(save.playerName)}"></label>
+        <label class="ui-field-label">Nome do restaurante<input class="ui-input" id="restaurant-name" maxlength="22" value="${escapeHtml(save.restaurantName)}"></label>
+        <button type="button" class="btn-wood" id="practice">Repetir tutorial</button>
+      </div>
       <div class="parchment-card">
         <strong class="font-title">Qualidade Gráfica (Ray Tracing 2D)</strong>
         <small style="font-size:11.5px;color:#6A3516">Luzes dinâmicas, sombras 2D, reflexos no piso e God Rays.</small>
@@ -134,6 +140,19 @@ export function renderSettingsTab(
       </div>
     </div>
   `;
+
+  body.querySelector('#practice')?.addEventListener('click', () => onPractice?.());
+  for (const [selector, key] of [
+    ['#chef-name', 'playerName'],
+    ['#restaurant-name', 'restaurantName']
+  ] as const) {
+    const field = body.querySelector<HTMLInputElement>(selector);
+    field?.addEventListener('change', () => {
+      save[key] = field.value.trim().slice(0, field.maxLength) || save[key];
+      field.value = save[key];
+      persistSave(save);
+    });
+  }
 
   const setStatus = (kind: 'ok' | 'err', text: string) => {
     transientBackupStatus = { kind, text, at: Date.now() };

@@ -487,7 +487,14 @@ export function interactWithStationSystem(
       if (slots.some((s) => s.state === 'prepping')) {
         host.setFeedback('Cortando... aguarde um instante!');
       } else {
-        host.setFeedback('Traga um ingrediente cru para preparar aqui.');
+        const item = host.holding[0];
+        host.setFeedback(
+          item && COOK_CONVERSIONS[item]
+            ? 'Já está cortado. Leve ao fogão.'
+            : item && INGREDIENTS[item]?.isDish
+              ? 'Prato pronto. Sirva na mesa ou apoie no balcão.'
+              : 'Pegue um ingrediente cru na despensa.'
+        );
       }
       break;
     }
@@ -514,7 +521,11 @@ export function interactWithStationSystem(
             eq
           );
           host.onPerfectCook(bPos.x, bPos.y);
-          host.setFeedback('✨ Ponto Perfeito! +20% na próxima entrega!');
+          host.setFeedback(
+            host.rest.id === 'pizzeria'
+              ? 'Forno no ponto! +35% na entrega.'
+              : 'Ponto perfeito! +20% na próxima entrega.'
+          );
         } else {
           audio.pick();
           host.setFeedback('Retirado do fogo no ponto!');

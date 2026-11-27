@@ -306,6 +306,27 @@ export class GameRenderer {
 
     // Anti-occlusion floating station nameplate when Chef overlaps prep/assembly/warming/sink
     this.drawChefOverlapStationLabel(ctx, engine);
+    const guide = engine.lessonTarget;
+    if (guide) {
+      ctx.save();
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#443020';
+      ctx.beginPath();
+      ctx.roundRect(guide.x - guide.width / 2 - 3, guide.y - guide.height / 2 - 3, guide.width + 6, guide.height + 6, 12);
+      ctx.stroke();
+      ctx.strokeStyle = guide.waiting ? '#fff3d2' : '#ffe573';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      const textY = guide.y - guide.height / 2 - 15;
+      ctx.font = 'bold 16px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#382318';
+      ctx.strokeText(guide.label, guide.x, textY);
+      ctx.fillStyle = '#fff9e5';
+      ctx.fillText(guide.label, guide.x, textY);
+      ctx.restore();
+    }
 
     // 6. Reactive VFX: Aroma waves, tap ripples, particles & flying coins
     if (engine.aromaWaves.length > 0) {

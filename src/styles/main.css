@@ -3285,3 +3285,60 @@ body.reduced-motion .wood-board-gate.is-shaking,
 body.reduced-motion .recipe-guide-card.rg-enter {
   animation: none !important;
 }
+
+.welcome-card {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  width: min(88vw, 390px);
+  padding: 18px;
+}
+
+.welcome-duo {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.welcome-duo img {
+  width: auto;
+  height: clamp(96px, 34dvh, 170px);
+}
+
+.welcome-duo img + img {
+  height: clamp(45px, 16dvh, 76px);
+  margin-left: -12px;
+}
+
+.welcome-card button {
+  min-height: 48px;
+  width: min(230px, 100%);
+  font-size: 20px;
+}
+
+.skip-lesson {
+  position: absolute;
+  z-index: 2;
+  min-height: 44px;
+  bottom: max(5px, env(safe-area-inset-bottom));
+  right: max(8px, env(safe-area-inset-right));
+  font-size: 13px;
+}
+
+.skip-lesson[hidden] {
+  display: none;
+}
+
+.summary-details summary {
+  cursor: pointer;
+  padding: 12px 4px;
+  min-height: 44px;
+  font-weight: 800;
+}
+
+@media (pointer: coarse) {
+  .summary-footer button {
+    min-height: 44px;
+  }
+}

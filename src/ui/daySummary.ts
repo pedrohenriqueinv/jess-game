@@ -2,6 +2,7 @@ import { drawChef } from '../art/chefRenderer';
 import { drawPet } from '../art/petRenderer';
 import { audio } from '../core/audio';
 import { DaySummaryResult, DifficultyMode, SaveData } from '../core/types';
+import { getCookingUpgradeInfo } from '../data/upgrades';
 import { CUSTOMERS } from '../data/customers';
 import { INGREDIENTS } from '../data/ingredients';
 import { RECIPES } from '../data/recipes';
@@ -28,6 +29,14 @@ function buildTomorrowCliffhanger(save: SaveData, result: DaySummaryResult): str
   if (result.shiftMode === 'endless') {
     const wave = Math.max(1, result.endlessWave || 1);
     return `🌙 Noite de Correria encerrada na Onda ${wave} — melhore a cozinha e supere seu recorde!`;
+  }
+
+  const upgrade = getCookingUpgradeInfo(save.currentRestaurant, save.equipment[save.currentRestaurant]);
+  if (result.restaurantId === 'diner' && save.equipment.diner.cookingLevel === 1 && upgrade) {
+    const missing = upgrade.cost - save.coins;
+    return missing > 0
+      ? `Faltam ${missing} moedas para cozinhar dois pedidos ao mesmo tempo.`
+      : 'Você já pode instalar a segunda boca do fogão.';
   }
 
   const nextFc = buildForecast(save, 'normal');
@@ -154,6 +163,7 @@ export class DaySummaryModal {
                       : ''
                   }
                   <div class="stat-row"><span>Pedidos Servidos</span><span>${result.dishesServed} <small style="opacity:0.75">(${DIFFICULTY_LABEL[result.difficultyMode]})</small></span></div>
+                  <details class="summary-details"><summary>Detalhes do turno</summary>
                   <div class="stat-row"><span>Pratos (${escapeHtml(restDisplayName)})</span><span>+${result.dishCoins} ${coinImg}</span></div>
                   <div class="stat-row"><span>Gorjetas</span><span>+${result.tipCoins} ${coinImg}</span></div>
                   ${result.overtimeDishes > 0 ? `<div class="stat-row" style="background:#F3E8FF"><span>⭐ Pratos Hora Extra</span><span>${result.overtimeDishes} (+25% gorj.)</span></div>` : ''}
@@ -163,6 +173,7 @@ export class DaySummaryModal {
                   ${streakBonus > 0 ? `<div class="stat-row" style="background:#FFEDD5"><span>🔥 Bônus de Sequência${perfectStreak >= 2 ? ` (${perfectStreak} dias)` : ''}</span><span>+${streakBonus} ${coinImg}</span></div>` : ''}
                   ${perfectCooks > 0 ? `<div class="stat-row" style="background:#FEF9C3"><span>✨ Pontos Perfeitos</span><span>${perfectCooks}</span></div>` : ''}
                   ${result.managerIncome > 0 ? `<div class="stat-row"><span>💼 Renda da Rede (Cora)</span><span>+${result.managerIncome} ${coinImg}</span></div>` : ''}
+                  </details>
                   <div class="stat-row total"><span>${isEndless ? 'Total da Noite' : 'Total do Dia'}</span><span>+${result.totalCoinsEarned} ${coinImg} &amp; +${result.repEarned}⭐</span></div>
 
                   ${
@@ -211,11 +222,11 @@ export class DaySummaryModal {
                 onStartNextDay ? '🔥 Melhorar' : '🔥 Melhorar Cozinha'
               }</button>
               <button type="button" class="btn-mint" id="sum-next-btn" style="flex:${onStartNextDay ? '0.85' : '1.3'}">${
-                onStartNextDay ? 'Hub' : 'Continuar'
+                onStartNextDay ? 'Bistrô' : 'Continuar'
               }</button>
               ${
                 onStartNextDay
-                  ? `<button type="button" class="btn-green" id="sum-play-next-btn" style="flex:1.35">${isEndless ? '🌙 Nova Noite' : '▶ Próximo Dia'}</button>`
+                  ? `<button type="button" class="btn-green" id="sum-play-next-btn" style="flex:1.35">${isEndless ? '🌙 Nova Noite' : 'Próximo turno'}</button>`
                   : ''
               }
             </div>

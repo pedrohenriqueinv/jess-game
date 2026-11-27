@@ -30,6 +30,7 @@ import { VISUAL_BIBLE } from '../data/palette';
 import { getUnlockedRecipesForDay, RECIPES } from '../data/recipes';
 import { RESTAURANTS } from '../data/restaurants';
 import {
+  spawnCustomerAt,
   cheerCustomerOnInteract,
   getDifficultyPatienceDrainMult,
   pickCustomerDialogue,
@@ -109,6 +110,67 @@ export class GameEngine {
     y: number;
     burnerIdx?: number;
   }[] = [];
+
+  public lessonActive = false;
+
+  public beginLesson(): void {
+    const table = this.rest.tables[0];
+    spawnCustomerAt(this, table.id, table.x, table.y);
+    const guest = this.customers[0];
+    Object.assign(guest, {
+      order: 'dish_fries',
+      secondOrder: undefined,
+      state: 'waiting',
+      x: guest.targetX,
+      y: guest.targetY,
+      isVip: false,
+      speechText: undefined
+    });
+    this.spawnedCount = 1;
+    this.lessonActive = true;
+    this.flushHud();
+  }
+
+  public get lessonTarget() {
+    if (!this.lessonActive) return null;
+    const table = this.rest.tables[0];
+    if (this.holding.includes('dish_fries')) {
+      return {
+        id: table.id,
+        x: table.x,
+        y: table.y,
+        width: 116,
+        height: 68,
+        label: 'Sirva na mesa',
+        waiting: false
+      };
+    }
+    const prep = this.stations.find((s) => s.bp.type === 'prep')!;
+    const stove = this.stations.find((s) => s.bp.type === 'cooking')!;
+    const potato = this.stations.find((s) => s.bp.itemId === 'raw_potato')!;
+    const slot = prep.prepSlots![0];
+    const burner = stove.burners![0];
+    let station = potato;
+    let label = 'Pegue a batata';
+    let waiting = false;
+    if (this.holding.includes('raw_potato')) {
+      station = prep;
+      label = 'Leve à bancada';
+    } else if (slot.state !== 'idle') {
+      station = prep;
+      waiting = slot.state === 'prepping';
+      label = waiting ? 'Cortando a batata…' : 'Pegue a batata cortada';
+    } else if (this.holding.includes('prep_potato')) {
+      station = stove;
+      label = 'Leve ao fogão';
+    } else if (burner.state !== 'idle') {
+      station = stove;
+      waiting = burner.state === 'cooking';
+      label = waiting ? 'Fritando…' : 'Retire a batata do fogo';
+    }
+    const { id, x, y, w, h } = station.bp;
+    return { id, x: x + w / 2, y: y + h / 2, width: w, height: h, label, waiting };
+  }
 
   public paused = false;
   public shiftEnded = false;
@@ -477,6 +539,28 @@ export class GameEngine {
     if (this.paused || this.shiftEnded) return;
     audio.unlock();
 
+    const lesson = this.lessonTarget;
+    if (lesson) {
+      const seated = lesson.id === this.rest.tables[0].id;
+      const guest = this.customers[0];
+      const bubble = seated && guest ? this.getResolvedOrderBubblePositions().get(guest.id) : undefined;
+      const inside =
+        Math.abs(wx - lesson.x) <= lesson.width / 2 + 12 &&
+        Math.abs(wy - lesson.y) <= lesson.height / 2 + 12;
+      const nearGuest = seated && guest && Math.hypot(wx - guest.x, wy - guest.y + 16) < 48;
+      if (
+        lesson.waiting ||
+        (!inside && !nearGuest && !(bubble && Math.hypot(wx - bubble.x, wy - bubble.y) < 44))
+      ) {
+        this.spawnTapRipple(lesson.x, lesson.y, true);
+        return;
+      }
+      // Resolve expanded hit areas to the same station shown by the guide.
+      wx = lesson.x;
+      wy = lesson.y;
+      if (this.pendingTarget || this.chefWaypoints.length) return;
+    }
+
     const bubblePositions = this.getResolvedOrderBubblePositions();
     const hasMagTray = this.save.accessories.includes('magnetic_tray');
     const tableReachPad = hasMagTray ? 18 : 0;
@@ -834,7 +918,8 @@ export class GameEngine {
   public update(dt: number): void {
     if (this.paused || this.shiftEnded) return;
     this.simTime += dt;
-    this.timeElapsed += dt;
+    if (this.lessonActive && this.dishesServed > 0) this.lessonActive = false;
+    if (!this.lessonActive) this.timeElapsed += dt;
 
     if (this.actionFeedbackTimer > 0) this.actionFeedbackTimer -= dt;
     if (this.screenShakeTimer > 0) {
@@ -852,6 +937,10 @@ export class GameEngine {
 
     this.updateChefMovement(dt);
     updatePet(this.pet, this.chefX, this.chefY, this.chefFacing, dt);
+    if (this.lessonActive) {
+      const burner = this.stations.find((s) => s.bp.type === 'cooking')?.burners?.[0];
+      if (burner?.state === 'ready') burner.burnProgress = 0;
+    }
     updateStationsSystem(this, dt);
 
     const activeCard = this.save.activeDailyCard || null;
@@ -874,7 +963,7 @@ export class GameEngine {
       }
     }
 
-    updateCustomersSystem(this, dt);
+    if (!this.lessonActive) updateCustomersSystem(this, dt);
 
     if (patienceNetMult < 1.0) {
       for (const c of this.customers) {
@@ -884,7 +973,7 @@ export class GameEngine {
       }
     }
 
-    updateStaffSystem(this, dt);
+    if (!this.lessonActive) updateStaffSystem(this, dt);
     this.updateParticles(dt);
     this.updateChefExpression();
     if (this.hintsDirty) {
@@ -1126,11 +1215,11 @@ export class GameEngine {
       masteryMult = 1.08;
     }
 
-    // Ponto Perfeito (+20% dish coin bonus on next delivery)
+    // Ponto Perfeito (+20% dish coin bonus on next delivery; +35% na Pizzaria)
     let perfectMult = 1.0;
     if (this.pendingPerfectBonuses > 0) {
       this.pendingPerfectBonuses--;
-      perfectMult = 1.2;
+      perfectMult = this.rest.id === 'pizzeria' ? 1.35 : 1.2;
     }
 
     const patienceRatio = cust.patience / Math.max(1, cust.maxPatience);
@@ -1188,6 +1277,11 @@ export class GameEngine {
     if (activeCard === 'zen_saloon') tipBonusMult *= 0.95;
     if (tipBonusMult !== 1.0) {
       tip = Math.max(1, Math.round(tip * tipBonusMult));
+    }
+
+    if (this.rest.id === 'cafe' && this.combo >= 3) {
+      tip += 2;
+      this.addFloat(cust.x, cust.y - 63, 'Café em sequência +2', '#FDE68A');
     }
 
     this.dayCoins += earned;
@@ -1521,6 +1615,7 @@ export class GameEngine {
   }
 
   private getTutorialHint(): string {
+    if (this.lessonActive) return this.lessonTarget!.label;
     if (this.rest.id !== 'diner' || this.forecast.dayNumber > 1) {
       if (this.actionFeedbackTimer > 0) return this.actionFeedback;
       return this.save.controlMode === 'teleport'

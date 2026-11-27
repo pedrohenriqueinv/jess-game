@@ -165,6 +165,22 @@ class CDPClient {
     });
   }
 
+  async touchAt(x, y) {
+    await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  async tapButton(selector) {
+    await this.waitForSelector(selector);
+    const point = await this.evalJson(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      el.scrollIntoView({ block: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    await this.touchAt(point.x, point.y);
+  }
+
   async tapWorld(wx, wy) {
     const pt = await this.evalJson(`(() => {
       const cv = document.getElementById('game-canvas');
@@ -176,7 +192,8 @@ class CDPClient {
       return { x: r.left + ox + (${wx}) * s, y: r.top + oy + (${wy}) * s };
     })()`);
     if (!pt) throw new Error('Canvas #game-canvas não encontrado');
-    await this.mouseClickAt(pt.x, pt.y);
+    if (this.touchMode) await this.touchAt(pt.x, pt.y);
+    else await this.mouseClickAt(pt.x, pt.y);
   }
 
   async close() {
@@ -192,7 +209,7 @@ function assert(cond, msg) {
   if (!cond) throw new Error(`E2E FAIL: ${msg}`);
 }
 
-async function unlockPasswordGate(cdp, label, testWrongPassword) {
+async function unlockPasswordGate(cdp, label, testWrongPassword, nextSelector = '#title-start-btn') {
   await cdp.waitForSelector('#pass-input', 12000);
   if (testWrongPassword) {
     await cdp.evalJson(`(() => {
@@ -218,7 +235,19 @@ async function unlockPasswordGate(cdp, label, testWrongPassword) {
     btn?.click();
     return true;
   })()`);
-  await cdp.waitForSelector('#title-start-btn', 12000);
+  await cdp.waitForSelector(nextSelector, 12000);
+}
+
+async function clearOriginForFreshLoad(cdp, baseUrl) {
+  await cdp.send('Page.navigate', { url: 'about:blank' });
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const href = await cdp.evalJson('location.href');
+    if (href === 'about:blank') break;
+    await sleep(50);
+  }
+  await sleep(60);
+  await cdp.send('Storage.clearDataForOrigin', { origin: baseUrl, storageTypes: 'local_storage' });
 }
 
 async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
@@ -232,13 +261,11 @@ async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
     mobile: false
   });
 
-  // Navigate, validate password gate, & clear storage for clean start
+  // Clear storage cleanly after unloading previous page, navigate, & validate password gate (jessy123)
+  await clearOriginForFreshLoad(cdp, baseUrl);
   await cdp.send('Page.navigate', { url: `${baseUrl}/` });
   await unlockPasswordGate(cdp, label, true);
-  await cdp.evalJson(`(() => { localStorage.clear(); return true; })()`);
-  await cdp.send('Page.reload', { ignoreCache: true });
-  await unlockPasswordGate(cdp, label, false);
-  await sleep(300);
+  await sleep(200);
 
   // 1) TitleScreen layout check (footer/CTA cleanly visible without cramped overflow)
   const titleMetrics = await cdp.evalJson(`(() => {
@@ -264,24 +291,26 @@ async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
   assert(titleMetrics.ctaRect.height >= 40, `${label}: CTA muito estreito (${titleMetrics.ctaRect.height}px)`);
   console.log(`  ✓ TitleScreen OK (CTA bottom=${Math.round(titleMetrics.ctaRect.bottom)}/${height}, bodyOverflowY=${Math.round(titleMetrics.bodyOverflowY)}px)`);
 
-  // Set custom restaurant name & Teleport control mode on TitleScreen
+  // Fast Day-1 flow -> skip lesson -> end -> Hub -> set custom restaurant name in Settings -> Teleport
   const customRestName = 'Bistrô da Clara';
+  const click = async (selector) => {
+    await cdp.waitForSelector(selector);
+    await cdp.evalJson(`(document.querySelector(${JSON.stringify(selector)}).click(), true)`);
+  };
+  await click('#title-start-btn');
+  await click('.skip-lesson:not([hidden])');
+  await click('#hud-pause-btn');
+  await click('#p-end');
+  await click('#sum-next-btn');
+  await click('[data-tab="settings"]');
   await cdp.evalJson(`(() => {
-    const inp = document.querySelector('#inp-rest');
-    if (inp) {
-      inp.value = ${JSON.stringify(customRestName)};
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    const tele = document.querySelector('[data-ctrl="teleport"]');
-    if (tele) tele.click();
+    const input = document.querySelector('#restaurant-name');
+    input.value = ${JSON.stringify(customRestName)};
+    input.dispatchEvent(new Event('change'));
     return true;
   })()`);
-  await sleep(100);
-
-  // Click Start -> HubModal
-  await cdp.evalJson(`(() => { document.querySelector('#title-start-btn')?.click(); return true; })()`);
-  await cdp.waitForSelector('.hub-tabs', 8000);
-  await sleep(250);
+  await click('[data-tab="open"]');
+  await click('#open-tele');
 
   // 2) Verify custom restaurant name propagated to Hub
   const hubHeaderText = await cdp.evalJson(`(() => {
@@ -653,6 +682,43 @@ async function runViewportScenario(cdp, baseUrl, viewport, tracker) {
   console.log(`  ✅ [${label}] 0 erros de console | 0 exceções | 0 HTTP 404/500`);
 }
 
+async function runMobile(cdp, baseUrl, width, height, tracker) {
+  console.log(`\n▶ [E2E Mobile ${width}x${height}] Testando tutorial por toque, recarga e próximo turno...`);
+  cdp.touchMode = true;
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, mobile: true, deviceScaleFactor: 2 });
+  await clearOriginForFreshLoad(cdp, baseUrl);
+  await cdp.send('Page.navigate', { url: `${baseUrl}/` });
+  if (width < height) await cdp.tapButton('#dismiss-rotate');
+  await unlockPasswordGate(cdp, `Mobile-${width}x${height}`, false);
+  await cdp.tapButton('#title-start-btn');
+  await cdp.waitForSelector('#hud-pause-btn');
+  await cdp.tapWorld(469, 457);
+  await cdp.tapWorld(602, 128);
+  await sleep(2100);
+  await cdp.tapWorld(602, 128);
+  await cdp.tapWorld(877, 255);
+  await sleep(5000);
+  await cdp.send('Page.reload', {});
+  if (width < height) await cdp.tapButton('#dismiss-rotate');
+  await unlockPasswordGate(cdp, `Mobile-${width}x${height}-retomada`, false, '#p-resume');
+  await cdp.tapButton('#p-resume');
+  await cdp.tapWorld(877, 255);
+  await cdp.tapWorld(145, 215);
+  await sleep(250);
+  const dishes = await cdp.evalJson("document.querySelector('#hud-dishes-text')?.textContent || ''");
+  assert(/1\s*\//.test(dishes), `Mobile ${width}x${height} primeira entrega por toque: ${dishes}`);
+  await cdp.tapButton('#hud-pause-btn');
+  await cdp.tapButton('#p-end');
+  await cdp.tapButton('#sum-play-next-btn');
+  await cdp.waitForSelector('#hud-pause-btn');
+  assert(tracker.consoleErrors.length === 0, `Mobile ${width}x${height}: consoleErrors=${tracker.consoleErrors.join(' | ')}`);
+  assert(tracker.pageExceptions.length === 0, `Mobile ${width}x${height}: pageExceptions=${tracker.pageExceptions.join(' | ')}`);
+  assert(tracker.httpErrors.length === 0, `Mobile ${width}x${height}: httpErrors=${tracker.httpErrors.join(' | ')}`);
+  assert(tracker.networkFailures.length === 0, `Mobile ${width}x${height}: networkFailures=${tracker.networkFailures.join(' | ')}`);
+  console.log(`  ✅ [Mobile ${width}x${height}] Primeiro prato, recarga (checkpoint) e próximo turno por toque OK`);
+}
+
 async function main() {
   const distDir = path.join(PROJECT_ROOT, 'dist');
   if (!fs.existsSync(path.join(distDir, 'index.html'))) {
@@ -756,6 +822,17 @@ async function main() {
       }
     });
 
+    for (const [w, h] of [
+      [667, 375],
+      [844, 390],
+      [932, 430],
+      [390, 844]
+    ]) {
+      await runMobile(cdp, baseUrl, w, h, tracker);
+    }
+    cdp.touchMode = false;
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
     const viewports = [
       { label: 'Desktop-927x759', width: 927, height: 759 },
       { label: 'Desktop-1280x800', width: 1280, height: 800 }
@@ -766,7 +843,7 @@ async function main() {
     }
 
     console.log('\n======================================================================');
-    console.log(' ✅ E2E BROWSER PASS (927x759 e 1280x800 · 0 erros console · 0 HTTP 404/500)');
+    console.log(' ✅ E2E BROWSER PASS (4 mobile + 927x759 e 1280x800 · 0 erros console · 0 HTTP 404/500)');
     console.log('======================================================================');
   } finally {
     await cdp?.close();

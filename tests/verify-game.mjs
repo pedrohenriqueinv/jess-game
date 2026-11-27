@@ -1858,7 +1858,13 @@ await runSection(
     const uiRoot = dom.document.createElement('div');
     const title = new gameMod.TitleScreen(uiRoot);
     title.open(createTestSave({ initialized: false }), () => {}, () => {});
-    check(uiRoot.innerHTML.includes('Ray Tracing 2D'), 'TitleScreen deve exibir seção Ray Tracing 2D');
+    check(
+      uiRoot.innerHTML.includes('>Jogar</button>') && !uiRoot.innerHTML.includes('id="inp-player"'),
+      'Entrada direta para a primeira cozinha'
+    );
+    title.stop();
+    title.open(createTestSave({ initialized: true, lessonPending: false }), () => {}, () => {});
+    check(uiRoot.innerHTML.includes('Ray Tracing 2D'), 'TitleScreen recorrente deve exibir seção Ray Tracing 2D');
     title.stop();
 
     const hudRoot = dom.document.createElement('div');
@@ -5110,6 +5116,7 @@ await runSection(
     // -----------------------------------------------------------------------
     const viewports = [
       { label: 'desktop_1280x720', vw: 1280, vh: 720, dpr: 1, left: 0, top: 0 },
+      { label: 'mobile_small_667x375', vw: 667, vh: 375, dpr: 2, left: 0, top: 0 },
       { label: 'mobile_portrait_390x844', vw: 390, vh: 844, dpr: 3, left: 0, top: 0 },
       { label: 'mobile_landscape_844x390', vw: 844, vh: 390, dpr: 2, left: 12, top: 6 },
       { label: 'mobile_ultrawide_932x430', vw: 932, vh: 430, dpr: 3, left: 0, top: 0 }
@@ -6562,6 +6569,152 @@ await runSection(
       return `cozy (pat=${mCozy.patience.toFixed(1)}s, drain=${drainCozy}, burn=${mCozy.burnDuration.toFixed(1)}s) < normal (pat=${mNorm.patience.toFixed(1)}s, drain=${drainNorm}, burn=${mNorm.burnDuration.toFixed(1)}s) + música ON vol=${fresh.musicVolume} (bus=${busGain}, voice=${voiceScale}x) OK`;
     })
 );
+
+await runSection('10', 'Primeiro prato, recuperação, mecânicas Café/Pizzaria e economia dos 3 primeiros dias', async () => {
+  const { captureShift, restoreShift } = await importSrc('src/engine/checkpoint.ts');
+  const save = createTestSave({ controlMode: 'teleport' });
+  const make = () => new gameMod.GameEngine(save, gameMod.buildForecast(save), () => {}, () => {});
+  let engine = make();
+  const advance = (seconds) => {
+    for (let i = 0; i < Math.ceil(seconds * 30); i++) engine.update(1 / 30);
+  };
+  engine.beginLesson();
+  advance(50);
+  check(engine.customers.length === 1 && engine.timeElapsed === 0, 'Cliente único com relógio parado');
+  engine.handleWorldTap(15, 15);
+  check(!engine.holding.length, 'Erro não consome ingrediente');
+  const touch = () => {
+    const target = engine.lessonTarget;
+    check(!!target && !target.waiting, 'Alvo pronto');
+    engine.handleWorldTap(target.x, target.y);
+  };
+  touch();
+  touch();
+  advance(2);
+  touch();
+  touch();
+  advance(35);
+  check(engine.burntCount === 0 && engine.lessonTarget.label.includes('Retire'), 'Batata aguarda a coleta');
+  const checkpoint = captureShift(engine);
+  for (let i = 0; i < 2; i++) {
+    engine = make();
+    check(
+      restoreShift(engine, checkpoint) && engine.timeElapsed === 0 && engine.lessonTarget.label.includes('Retire'),
+      'Retomar o mesmo preparo'
+    );
+  }
+  touch();
+  touch();
+  advance(0.15);
+  check(!engine.lessonActive && engine.dishesServed === 1 && engine.timeElapsed > 0, 'Primeira entrega inicia o turno');
+  advance(136);
+  const balance = save.coins;
+  engine.finishDay();
+  check(save.coins === balance && save.restaurantDays.diner === 2, 'O turno concede o prêmio uma vez');
+  check(!restoreShift(make(), checkpoint), 'Turno liquidado não pode ser recuperado no dia seguinte');
+
+  // Endless mode checkpoint preservation
+  const endlessSave = createTestSave({
+    controlMode: 'teleport',
+    unlockedRestaurants: ['diner', 'cafe'],
+    selectedShiftMode: 'endless'
+  });
+  endlessSave.restaurantDays.diner = 3;
+  const e1 = new gameMod.GameEngine(endlessSave, gameMod.buildForecast(endlessSave, 'endless'), () => {}, () => {});
+  e1.endlessLives = 2;
+  e1.endlessWave = 3;
+  e1.dirtyStallTimer = 2.5;
+  const endlessSnap = captureShift(e1);
+  const e2 = new gameMod.GameEngine(endlessSave, gameMod.buildForecast(endlessSave, 'endless'), () => {}, () => {});
+  check(
+    restoreShift(e2, endlessSnap) &&
+      e2.forecast.shiftMode === 'endless' &&
+      e2.endlessLives === 2 &&
+      e2.endlessWave === 3 &&
+      Math.abs(e2.dirtyStallTimer - 2.5) < 0.001,
+    'Checkpoint preserva shiftMode endless, vidas, onda e dirtyStallTimer'
+  );
+
+  // Progression polish: Diner 2nd stove burner = 68 coins + pinnedGoal migration 120 -> 68 + backup strips activeShift
+  const dinerStoveUp = gameMod.getCookingUpgradeInfo('diner', createTestSave().equipment.diner);
+  const cafeStoveUp = gameMod.getCookingUpgradeInfo('cafe', createTestSave().equipment.cafe);
+  check(dinerStoveUp?.cost === 68 && cafeStoveUp?.cost === 120, `Custo 2ª boca diner=68 (${dinerStoveUp?.cost}), cafe=120 (${cafeStoveUp?.cost})`);
+  const migratedGoal = gameMod.sanitizeSaveObject({
+    version: 3,
+    initialized: true,
+    currentRestaurant: 'diner',
+    pinnedGoal: { kind: 'equipment', id: 'cooking_lv2', label: 'Fogão 2 Bocas Vermelho', targetCoins: 120 },
+    controlMode: 'walk'
+  });
+  check(migratedGoal.pinnedGoal?.targetCoins === 68, 'pinnedGoal cooking_lv2 diner migra 120 -> 68');
+  check(migratedGoal.lessonPending === false && migratedGoal.controlMode === 'walk', 'Jogador existente preserva walk e pula lição pendente');
+  const codeWithShift = gameMod.exportSaveToCode({ ...migratedGoal, activeShift: checkpoint, activeShiftId: 'shift-1' });
+  const reimported = gameMod.importSaveFromCode(codeWithShift);
+  check(reimported.ok && !reimported.save.activeShift && !reimported.save.activeShiftId, 'Backup remove activeShift/activeShiftId');
+
+  // Café streak >= 3 (+2 extra tip) & Pizzaria perfect cook (+35% instead of +20%)
+  const cafeSave = createTestSave({ currentRestaurant: 'cafe', unlockedRestaurants: ['diner', 'cafe'], controlMode: 'teleport' });
+  const cafeEng = new gameMod.GameEngine(cafeSave, gameMod.buildForecast(cafeSave), () => {}, () => {});
+  const cafeTb = cafeEng.rest.tables[0];
+  const makeGuest = (order, id) => ({
+    id, animalId: 'cat_orange', name: 'Mingau', tableId: cafeTb.id,
+    x: cafeTb.x - 40, y: cafeTb.y + 4, targetX: cafeTb.x - 40, targetY: cafeTb.y + 4,
+    state: 'waiting', order, patience: 40, maxPatience: 40, eatTimer: 0, animPhase: 0, isRegularSpecial: false, speechTimer: 0
+  });
+  cafeEng.combo = 1;
+  cafeEng.comboTimer = 10;
+  const g2 = makeGuest('dish_espresso', 9001);
+  cafeEng.customers = [g2];
+  cafeEng.serveCustomer(g2, false);
+  const tipAtCombo2 = cafeEng.dayTips;
+  const g3 = makeGuest('dish_espresso', 9002);
+  cafeEng.customers = [g3];
+  cafeEng.serveCustomer(g3, false);
+  const tipDeltaCombo3 = cafeEng.dayTips - tipAtCombo2;
+  check(tipDeltaCombo3 >= tipAtCombo2 + 2, `Café combo>=3 deve somar +2 gorjeta (combo2=${tipAtCombo2}, combo3=${tipDeltaCombo3})`);
+
+  const pizSaveA = createTestSave({ currentRestaurant: 'pizzeria', unlockedRestaurants: ['diner', 'cafe', 'pizzeria'], controlMode: 'teleport' });
+  const pizEngA = new gameMod.GameEngine(pizSaveA, gameMod.buildForecast(pizSaveA), () => {}, () => {});
+  const pizSaveB = createTestSave({ currentRestaurant: 'pizzeria', unlockedRestaurants: ['diner', 'cafe', 'pizzeria'], controlMode: 'teleport' });
+  const pizEngB = new gameMod.GameEngine(pizSaveB, gameMod.buildForecast(pizSaveB), () => {}, () => {});
+  const gpA = makeGuest('dish_pizza_margherita', 9003);
+  const gpB = makeGuest('dish_pizza_margherita', 9004);
+  pizEngA.customers = [gpA];
+  pizEngB.customers = [gpB];
+  pizEngB.pendingPerfectBonuses = 1;
+  pizEngA.serveCustomer(gpA, false);
+  pizEngB.serveCustomer(gpB, false);
+  check(
+    pizEngB.dayCoins === Math.round(pizEngA.dayCoins * 1.35) || Math.abs(pizEngB.dayCoins / pizEngA.dayCoins - 1.35) < 0.08,
+    `Pizzaria ponto perfeito deve dar +35% (base=${pizEngA.dayCoins}, perfeito=${pizEngB.dayCoins})`
+  );
+
+  // Password gate stays enabled by default in main.ts
+  const mainTs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.ts'), 'utf8');
+  check(
+    /await\s+openPasswordGate\(overlayRoot\)/.test(mainTs) && !mainTs.includes("MODE === 'private') await openPasswordGate"),
+    'src/main.ts deve manter openPasswordGate habilitado por padrão'
+  );
+
+  const outcomes = [];
+  for (const goal of [2, 7, 12]) {
+    const profile = createTestSave();
+    const totals = [];
+    for (let day = 1; day <= 3; day++) {
+      const e = new gameMod.GameEngine(profile, gameMod.buildForecast(profile), () => {}, () => {});
+      for (let tick = 0; tick < 136 * 30 && !e.shiftEnded; tick++) {
+        e.update(1 / 30);
+        const guest = e.customers.find((c) => c.state === 'waiting');
+        if (guest && e.dishesServed < goal) e.serveCustomer(guest, false);
+        e.dirtyTables.clear();
+      }
+      check(profile.restaurantDays.diner === day + 1, 'Avanço do dia');
+      totals.push(profile.coins);
+    }
+    outcomes.push(totals);
+  }
+  return 'Campanhas simuladas (saldo após cada dia): ' + JSON.stringify(outcomes);
+});
 
 console.log('----------------------------------------------------------------------');
 const passed = results.filter((r) => r.status === 'PASS').length;

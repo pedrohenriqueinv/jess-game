@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
+    "dev:private": "vite --host --mode private",
+    "build:private": "tsc --noEmit && vite build --mode private",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit"
   },

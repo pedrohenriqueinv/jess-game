@@ -96,7 +96,7 @@ export function getCookingUpgradeInfo(
       : {
           title: 'Fogão 2 Bocas Vermelho',
           concreteEffect: 'Prepara 2 pratos simultâneos em vez de apenas 1!',
-          cost: 120,
+          cost: restaurant === 'diner' ? 68 : 120,
           spritePath: 'stoves/stove_red2'
         };
   }
