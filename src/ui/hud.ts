@@ -1,6 +1,5 @@
-import { DifficultyMode, ItemId, RestaurantId, ShiftEventType } from '../core/types';
+import { DifficultyMode, HudSnapshot, ItemId, RestaurantId, ShiftEventType } from '../core/types';
 import { INGREDIENTS } from '../data/ingredients';
-import { HudSnapshot } from '../engine/gameEngine';
 import { RecipeGuidePopover } from './recipeGuide';
 
 const DIFFICULTY_BADGE: Record<DifficultyMode, string> = {
@@ -299,12 +298,24 @@ export class HudView {
     this.ensureMounted();
     this.lastKitchenItems = snap.kitchenItems;
 
-    const mins = Math.floor(snap.timeLeft / 60);
-    const secs = String(snap.timeLeft % 60).padStart(2, '0');
-    const timerText = `${mins}:${secs}${snap.isRush ? ' 🔥' : ''}`;
-    if (this.elTimerPill && snap.isRush !== this.lastIsRush) {
-      this.lastIsRush = snap.isRush;
-      this.elTimerPill.classList.toggle('rush', snap.isRush);
+    const isEndless = snap.shiftMode === 'endless';
+    let timerText: string;
+    let isUrgent: boolean;
+    if (isEndless) {
+      const maxLives = Math.max(1, snap.endlessMaxLives || 3);
+      const lives = Math.max(0, Math.min(maxLives, snap.endlessLives ?? maxLives));
+      const wave = Math.max(1, snap.endlessWave || 1);
+      timerText = `${'❤️'.repeat(lives)}${'🖤'.repeat(Math.max(0, maxLives - lives))} · O${wave}`;
+      isUrgent = lives <= 1;
+    } else {
+      const mins = Math.floor(snap.timeLeft / 60);
+      const secs = String(snap.timeLeft % 60).padStart(2, '0');
+      timerText = `${mins}:${secs}${snap.isRush ? ' 🔥' : ''}`;
+      isUrgent = snap.isRush;
+    }
+    if (this.elTimerPill && isUrgent !== this.lastIsRush) {
+      this.lastIsRush = isUrgent;
+      this.elTimerPill.classList.toggle('rush', isUrgent);
     }
     if (this.elTimerText && timerText !== this.lastTimerText) {
       this.lastTimerText = timerText;
@@ -326,7 +337,9 @@ export class HudView {
       this.elRepText.textContent = `⭐ ${reputation}`;
     }
 
-    const dishesText = `🍽️ ${snap.dishesServed}/${snap.expectedCustomers}`;
+    const dishesText = isEndless
+      ? `🍽️ ${snap.dishesServed}`
+      : `🍽️ ${snap.dishesServed}/${snap.expectedCustomers}`;
     if (this.elDishesText && dishesText !== this.lastDishesText) {
       this.lastDishesText = dishesText;
       this.elDishesText.textContent = dishesText;

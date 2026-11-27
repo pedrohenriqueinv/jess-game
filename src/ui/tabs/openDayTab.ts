@@ -1,10 +1,11 @@
 import { audio } from '../../core/audio';
 import { persistSave } from '../../core/save';
-import { DailyCardId, DifficultyMode, ItemId, SaveData } from '../../core/types';
+import { DailyCardId, DifficultyMode, ItemId, SaveData, ShiftMode } from '../../core/types';
 import { getDailyCardChoices } from '../../data/dailyCards';
 import { INGREDIENTS } from '../../data/ingredients';
 import { getUnlockedRecipesForDay, PREP_CONVERSIONS } from '../../data/recipes';
 import { getRestaurantDisplayName, RESTAURANTS } from '../../data/restaurants';
+import { isEndlessUnlocked } from '../../engine/economy';
 import { buildForecast } from '../../engine/gameEngine';
 import { escapeHtml } from './shared';
 
@@ -13,8 +14,14 @@ export function renderOpenDayTab(
   save: SaveData,
   refresh: () => void
 ): void {
-  const fc = buildForecast(save);
   const rest = RESTAURANTS[save.currentRestaurant];
+  const endlessUnlocked = isEndlessUnlocked(save, rest.id);
+  if (!endlessUnlocked && save.selectedShiftMode === 'endless') {
+    save.selectedShiftMode = 'normal';
+    persistSave(save);
+  }
+  const activeShiftMode: ShiftMode = endlessUnlocked ? save.selectedShiftMode || 'normal' : 'normal';
+  const fc = buildForecast(save, activeShiftMode);
   const restDisplayName = getRestaurantDisplayName(rest.id, save);
   const networkName = (save.restaurantName || '').trim() || RESTAURANTS.diner.name;
   const featIng = INGREDIENTS[fc.featuredDish];
@@ -52,10 +59,17 @@ export function renderOpenDayTab(
       <div class="parchment-card" style="align-items:stretch;text-align:left">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
           <div>
-            <h3 class="font-title">Previsão do Dia ${fc.dayNumber}</h3>
+            <h3 class="font-title">${
+              fc.shiftMode === 'endless' ? `Noite de Correria — Dia ${fc.dayNumber}` : `Previsão do Dia ${fc.dayNumber}`
+            }</h3>
             <small style="font-size:11px;font-weight:800;color:#6A3516">🏪 ${escapeHtml(restDisplayName)} • Rede ${escapeHtml(networkName)}</small>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            ${
+              fc.shiftMode === 'endless'
+                ? `<span class="coin-badge summary-endless-badge">🌙 Infinito · 3❤️</span>`
+                : ''
+            }
             ${
               streak >= 1
                 ? `<span class="streak-badge" title="Sequência de dias perfeitos">🔥 ${streak} ${streak === 1 ? 'dia perfeito' : 'dias perfeitos'}</span>`
@@ -73,9 +87,22 @@ export function renderOpenDayTab(
             : ''
         }
         <div style="font-size:13px;font-weight:700;display:flex;flex-direction:column;gap:3px">
-          <div>🐾 Clientes esperados: <strong>~${fc.expectedCustomers}</strong></div>
-          <div>🍽️ Prato destaque: <strong>${escapeHtml(featIng?.name || fc.featuredDish)}</strong></div>
+          <div>🐾 ${
+            fc.shiftMode === 'endless'
+              ? 'Clientes: <strong>Ondas infinitas (3 vidas ❤️)</strong>'
+              : `Clientes esperados: <strong>~${fc.expectedCustomers}</strong>`
+          }</div>
+          <div>🍽️ Prato destaque: <strong>${escapeHtml(featIng?.name || fc.featuredDish)}</strong>${
+            fc.featuredBonusActive
+              ? ` <span class="featured-bonus-badge">⭐ Especial da Casa (+25%)</span>`
+              : ''
+          }</div>
           <div>📋 Cardápio de hoje: ${unlocked.map((r) => escapeHtml(r.name)).join(', ')}</div>
+          ${
+            fc.networkPrestigePct > 0
+              ? `<div class="network-prestige-line">🌐 Prestígio da Rede: +${fc.networkPrestigePct}% moedas</div>`
+              : ''
+          }
         </div>
         <div style="background:#FEF3C7;border:2px solid #F59E0B;border-radius:10px;padding:8px;font-size:12px;font-weight:800">
           🎯 Desafio Opcional: ${escapeHtml(fc.challenge.title)} — ${escapeHtml(fc.challenge.description)} (+${fc.challenge.bonusCoins}${coinImg} / +${fc.challenge.bonusRep}⭐)
@@ -103,6 +130,33 @@ export function renderOpenDayTab(
             .join('')}
         </div>
         <small style="font-size:11.5px;font-weight:700;color:#6A3516">${escapeHtml(activeDiff.hint)}</small>
+        <div class="shift-mode-section">
+          <span class="shift-mode-label">Modo do Turno</span>
+          <div class="shift-mode-grid" role="group" aria-label="Modo do turno">
+            <button
+              type="button"
+              id="open-mode-normal"
+              class="shift-mode-btn ${activeShiftMode === 'normal' ? 'active' : ''}"
+              data-shift-mode="normal"
+              aria-pressed="${activeShiftMode === 'normal'}"
+            >
+              <span>☀️ Expediente Normal</span>
+              <span class="shift-mode-sub">Turno clássico com metas</span>
+            </button>
+            <button
+              type="button"
+              id="open-mode-endless"
+              class="shift-mode-btn is-endless ${activeShiftMode === 'endless' ? 'active' : ''}"
+              data-shift-mode="endless"
+              aria-pressed="${activeShiftMode === 'endless'}"
+              ${endlessUnlocked ? '' : 'disabled'}
+              title="${endlessUnlocked ? 'Ondas infinitas com 3 vidas e multiplicador crescente' : 'Libera após 2 dias aqui'}"
+            >
+              <span>🌙 Noite de Correria</span>
+              <span class="shift-mode-sub">${endlessUnlocked ? 'Infinito · 3❤️ · ondas' : '🔒 Libera após 2 dias aqui'}</span>
+            </button>
+          </div>
+        </div>
         ${
           save.staff.helper.hired && preparableItems.length > 0
             ? `<label class="ui-field-label" style="margin-top:2px">🐰 Ingrediente da Mila (Ajudante):
@@ -169,6 +223,16 @@ export function renderOpenDayTab(
     btn.addEventListener('click', () => {
       audio.tap();
       save.difficultyMode = (btn as HTMLElement).dataset.openDiff as DifficultyMode;
+      persistSave(save);
+      refresh();
+    });
+  });
+  body.querySelectorAll('[data-shift-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = (btn as HTMLElement).dataset.shiftMode as ShiftMode;
+      if (mode === 'endless' && !endlessUnlocked) return;
+      audio.tap();
+      save.selectedShiftMode = mode;
       persistSave(save);
       refresh();
     });

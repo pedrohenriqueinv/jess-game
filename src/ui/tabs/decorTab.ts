@@ -2,6 +2,7 @@ import { audio } from '../../core/audio';
 import { persistSave } from '../../core/save';
 import { SaveData } from '../../core/types';
 import { DECORATIONS } from '../../data/decorations';
+import { computeDecorationCozyBonus } from '../../engine/economy';
 import { DecorFilter, DECOR_CATEGORY_LABELS, escapeHtml, getDecorFallbackIcon } from './shared';
 
 export function renderDecorTab(
@@ -17,6 +18,7 @@ export function renderDecorTab(
   ).length;
   const activeCornerCount = save.decorations.cornerItems.length;
   const totalActiveCount = 3 + activeCornerCount;
+  const cozy = computeDecorationCozyBonus(save);
 
   const filterCounts: Record<DecorFilter, number> = {
     all: DECORATIONS.length,
@@ -39,9 +41,14 @@ export function renderDecorTab(
 
   body.innerHTML = `
     <div class="section-summary-bar">
-      <span style="font-size:12px;font-weight:800;color:#6A3516">
-        ✨ Decorações 100% cosméticas para personalizar seu salão!
-      </span>
+      <div class="cozy-bonus-bar">
+        <span class="cozy-bonus-pill">
+          ✨ Aconchego do Salão: +${cozy.patiencePct}% paciência · +${cozy.tipPct}% gorjeta (máx. +10% / +8%)
+        </span>
+        <span class="cozy-bonus-sub">
+          Decorar o salão recebe os bichinhos com mais carinho, calma e gorjetas generosas!
+        </span>
+      </div>
       <div class="summary-pills-group">
         <span class="collection-pill">🏡 Coleção: ${ownedCount}/${DECORATIONS.length}</span>
         <span class="collection-pill collection-pill-active">🌟 Ativas: ${totalActiveCount} (${activeCornerCount} cantinho${activeCornerCount === 1 ? '' : 's'})</span>

@@ -287,7 +287,7 @@ function assertEngineStateHealthy(engine, ctxLabel) {
 
 await runSection(
   '1A',
-  'Spawn contínuo e Hora Extra (diner Dia 1 e Dia 3 até 119s)',
+  'Spawn contínuo e Hora Extra (diner Dia 1 e Dia 3 até 131s)',
   () =>
     withDeterministicRandom(20261125, () => {
       const stats = [];
@@ -329,14 +329,14 @@ await runSection(
             if (!seenCustomerIds.has(c.id)) {
               seenCustomerIds.add(c.id);
               latestSpawnTime = engine.timeElapsed;
-              if (reachedQuotaAt !== null && engine.timeElapsed < 119) {
+              if (reachedQuotaAt !== null && engine.timeElapsed < 131) {
                 spawnsAfterQuota++;
                 check(
                   Boolean(c.isOvertimeBonus),
                   `Dia ${dayNum}: cliente #${c.id} após meta deveria ter isOvertimeBonus=true`
                 );
               }
-              if (engine.timeElapsed >= 119.25) {
+              if (engine.timeElapsed >= 131.25) {
                 spawnsInClosingWindow++;
               }
             }
@@ -380,12 +380,12 @@ await runSection(
           `Dia ${dayNum}: esperava >=3 clientes extras após bater a meta, obteve ${spawnsAfterQuota}`
         );
         check(
-          latestSpawnTime > 105 && latestSpawnTime <= 119.2,
-          `Dia ${dayNum}: último spawn (${latestSpawnTime.toFixed(1)}s) deveria ocorrer perto de 119s`
+          latestSpawnTime > 115 && latestSpawnTime <= 131.2,
+          `Dia ${dayNum}: último spawn (${latestSpawnTime.toFixed(1)}s) deveria ocorrer perto do novo corte de 129s-131s`
         );
         check(
           spawnsInClosingWindow === 0,
-          `Dia ${dayNum}: nenhum cliente deve surgir na janela final >=119.25s (obteve ${spawnsInClosingWindow})`
+          `Dia ${dayNum}: nenhum cliente deve surgir na janela final >=131.25s (obteve ${spawnsInClosingWindow})`
         );
         check(
           engine.isOvertimeBonus === true,
@@ -6209,6 +6209,213 @@ await runSection(
 
     return 'setMusicTheme (8 restaurantes) + setMusicIntensity (normal/rush/overtime) + BiquadFilterNode + lifecycle iOS OK';
   }
+);
+
+await runSection(
+  '9K',
+  'Teste K · combo_master (Spawn Contínuo c/ 4 Mesas Sujas), Backup Save & Bônus Zero no Dia 1',
+  () =>
+    withDeterministicRandom(20261127, () => {
+      // 1) Leaving customers release tables immediately (even while walking to exit)
+      const relSave = createTestSave({
+        currentRestaurant: 'diner',
+        controlMode: 'teleport',
+        difficultyMode: 'normal',
+        activeDailyCard: 'combo_master'
+      });
+      relSave.restaurantDays.diner = 2;
+      const relEngine = new gameMod.GameEngine(
+        relSave,
+        gameMod.buildForecast(relSave),
+        () => {},
+        () => {}
+      );
+      const tbs = relEngine.rest.tables;
+      // Block 3 tables as dirty, leave t1 occupied ONLY by a leaving_happy customer still walking out
+      relEngine.dirtyTables.clear();
+      relEngine.dirtyTables.add(tbs[1].id);
+      relEngine.dirtyTables.add(tbs[2].id);
+      relEngine.dirtyTables.add(tbs[3].id);
+      relEngine.customers = [
+        {
+          id: 9001,
+          animalId: 'cat_orange',
+          name: 'Mingau',
+          tableId: tbs[0].id,
+          x: tbs[0].x - 40,
+          y: tbs[0].y + 4,
+          targetX: 20,
+          targetY: 290,
+          state: 'leaving_happy',
+          order: 'dish_salad',
+          patience: 30,
+          maxPatience: 40,
+          eatTimer: 0,
+          animPhase: 0,
+          isRegularSpecial: false,
+          speechTimer: 0
+        }
+      ];
+      relEngine.spawnedCount = 1;
+      relEngine.spawnTimer = 0.1;
+      relEngine.update(0.15);
+      const newcomerOnT1 = relEngine.customers.find(
+        (c) => c.id !== 9001 && c.tableId === tbs[0].id && c.state === 'entering'
+      );
+      check(
+        Boolean(newcomerOnT1),
+        'Cliente saindo (leaving_happy) deve liberar a mesa imediatamente para novo cliente sentar'
+      );
+
+      // 2) Day 2+ on diner with activeDailyCard = 'combo_master': serve 4+ dishes rapidly & leave ALL 4 tables dirty
+      const cmSave = createTestSave({
+        currentRestaurant: 'diner',
+        controlMode: 'teleport',
+        difficultyMode: 'normal',
+        activeDailyCard: 'combo_master'
+      });
+      cmSave.restaurantDays.diner = 2;
+      const cmForecast = gameMod.buildForecast(cmSave);
+      const cmEngine = new gameMod.GameEngine(cmSave, cmForecast, () => {}, () => {});
+      const cmSink = cmEngine.stations.find((s) => s.bp.type === 'sink');
+      check(Boolean(cmSink), 'Estação sink ausente no diner');
+
+      let hitAllFourDirty = false;
+      for (let step = 0; step < 900 && !cmEngine.shiftEnded; step++) {
+        cmEngine.update(0.1);
+
+        if (cmEngine.dirtyTables.size === 4) {
+          hitAllFourDirty = true;
+        }
+
+        // Serve waiting customers rapidly WITHOUT ever collecting dirty plates!
+        for (const c of [...cmEngine.customers]) {
+          if (c.state === 'waiting') {
+            const tb = cmEngine.rest.tables.find((t) => t.id === c.tableId);
+            if (tb) {
+              cmEngine.holding = [c.order];
+              cmEngine.handleWorldTap(tb.x, tb.y);
+            }
+          }
+        }
+      }
+
+      assertEngineStateHealthy(cmEngine, 'diner_d2_combo_master_dirty_stall');
+      check(
+        hitAllFourDirty,
+        'Simulação combo_master deveria atingir o estado de todas as 4 mesas sujas sem coleta manual'
+      );
+      check(
+        cmSink.dirtyCount >= 2,
+        `Auto-alívio de mesas sujas deveria enviar pratos para a pia (sink.dirtyCount=${cmSink.dirtyCount})`
+      );
+      check(
+        cmEngine.spawnedCount >= 6 && cmEngine.dishesServed >= 6,
+        `combo_master com 4 mesas sujas não deve travar o salão: esperado spawned>=6 e served>=6, obteve spawned=${cmEngine.spawnedCount}, served=${cmEngine.dishesServed}`
+      );
+
+      // 3) Save Backup Export / Import round-trip & invalid-code rejection
+      check(typeof gameMod.exportSaveToCode === 'function', 'exportSaveToCode não exportado');
+      check(typeof gameMod.importSaveFromCode === 'function', 'importSaveFromCode não exportado');
+
+      const richSave = createTestSave({
+        playerName: 'Chef Jessy ★',
+        restaurantName: 'Bistrô Aconchego Café',
+        coins: 4321,
+        reputation: 120,
+        reducedMotion: true,
+        selectedShiftMode: 'endless'
+      });
+      richSave.records = {
+        bestCombo: 9,
+        bestDayCoins: 240,
+        bestDishesInDay: 18,
+        bestEndlessDishes: 22,
+        bestEndlessScore: 310,
+        bestByRestaurant: {
+          diner: { bestCoins: 240, bestDishes: 18, bestEndlessDishes: 22 }
+        }
+      };
+
+      const exportedCode = gameMod.exportSaveToCode(richSave);
+      check(
+        typeof exportedCode === 'string' && exportedCode.startsWith('BDB1:') && exportedCode.length > 20,
+        `Código exportado inválido: ${String(exportedCode).slice(0, 32)}`
+      );
+      const imported = gameMod.importSaveFromCode(exportedCode);
+      check(imported && imported.ok === true, `importSaveFromCode falhou para código válido: ${JSON.stringify(imported)}`);
+      check(
+        imported.save.playerName === 'Chef Jessy ★' &&
+          imported.save.restaurantName === 'Bistrô Aconchego Café' &&
+          imported.save.coins === 4321 &&
+          imported.save.reducedMotion === true &&
+          imported.save.records.bestCombo === 9 &&
+          imported.save.records.bestEndlessDishes === 22,
+        'Round-trip exportSaveToCode/importSaveFromCode não preservou campos UTF-8/records/reducedMotion'
+      );
+
+      const snapshotBeforeBad = JSON.stringify(richSave);
+      const invalidCodes = [
+        '',
+        'not-a-code',
+        'BDB1:!!!invalid_base64!!!',
+        `BDB1:${Buffer.from('{}', 'utf8').toString('base64')}`,
+        `BDB1:${Buffer.from('[]', 'utf8').toString('base64')}`,
+        `BDB1:${Buffer.from('{"hello":"world"}', 'utf8').toString('base64')}`
+      ];
+      for (const bad of invalidCodes) {
+        const res = gameMod.importSaveFromCode(bad);
+        check(
+          res && res.ok === false && typeof res.error === 'string' && res.error.length > 0,
+          `Código inválido deveria ser rejeitado com erro: '${bad}' -> ${JSON.stringify(res)}`
+        );
+      }
+      check(
+        JSON.stringify(richSave) === snapshotBeforeBad,
+        'importSaveFromCode inválido não deve mutar save existente'
+      );
+
+      // 4) Network Prestige & Decoration Coziness return 0 on fresh default save
+      check(typeof gameMod.computeNetworkPrestigeBonus === 'function', 'computeNetworkPrestigeBonus não exportado');
+      check(typeof gameMod.computeDecorationCozyBonus === 'function', 'computeDecorationCozyBonus não exportado');
+
+      const freshSave = gameMod.createDefaultSave();
+      const freshPrestige = gameMod.computeNetworkPrestigeBonus(freshSave);
+      const freshCozy = gameMod.computeDecorationCozyBonus(freshSave);
+      check(
+        freshPrestige.eligibleCount === 0 && freshPrestige.bonusPct === 0 && freshPrestige.multiplier === 1,
+        `computeNetworkPrestigeBonus deve ser 0 em save novo (obteve ${JSON.stringify(freshPrestige)})`
+      );
+      check(
+        freshCozy.points === 0 && freshCozy.patiencePct === 0 && freshCozy.tipPct === 0,
+        `computeDecorationCozyBonus deve ser 0 em save novo (obteve ${JSON.stringify(freshCozy)})`
+      );
+
+      // Also verify capped scaling on upgraded save
+      const upgradedSave = createTestSave({
+        currentRestaurant: 'diner',
+        unlockedRestaurants: [...EXPECTED_RESTAURANTS]
+      });
+      for (const rId of EXPECTED_RESTAURANTS) upgradedSave.restaurantDays[rId] = 4;
+      upgradedSave.decorations = {
+        floor: 'floor_wood',
+        wall: 'wall_pastel',
+        table: 'table_linen',
+        cornerItems: ['deco_plant', 'deco_lamp', 'deco_cat', 'deco_vase']
+      };
+      const maxPrestige = gameMod.computeNetworkPrestigeBonus(upgradedSave);
+      const maxCozy = gameMod.computeDecorationCozyBonus(upgradedSave);
+      check(
+        maxPrestige.bonusPct === 36 && Math.abs(maxPrestige.multiplier - 1.36) < 0.001,
+        `computeNetworkPrestigeBonus deve limitar em +36% (obteve ${JSON.stringify(maxPrestige)})`
+      );
+      check(
+        maxCozy.patiencePct === 10 && maxCozy.tipPct === 8,
+        `computeDecorationCozyBonus deve limitar em +10% paciência / +8% gorjeta (obteve ${JSON.stringify(maxCozy)})`
+      );
+
+      return `combo_master (4 mesas sujas -> spawned=${cmEngine.spawnedCount}, served=${cmEngine.dishesServed}, pia=${cmSink.dirtyCount}) + Backup UTF-8/rejeição + Prestígio/Aconchego=0 no Dia 1 OK`;
+    })
 );
 
 console.log('----------------------------------------------------------------------');

@@ -25,7 +25,12 @@ function escapeHtml(value: string): string {
 }
 
 function buildTomorrowCliffhanger(save: SaveData, result: DaySummaryResult): string {
-  const nextFc = buildForecast(save);
+  if (result.shiftMode === 'endless') {
+    const wave = Math.max(1, result.endlessWave || 1);
+    return `🌙 Noite de Correria encerrada na Onda ${wave} — melhore a cozinha e supere seu recorde!`;
+  }
+
+  const nextFc = buildForecast(save, 'normal');
   const isZeroStars = result.stars === 0;
 
   if (!isZeroStars) {
@@ -89,6 +94,9 @@ export class DaySummaryModal {
     this.close();
     const restDisplayName = getRestaurantDisplayName(result.restaurantId, save);
     const safePlayerName = escapeHtml(save.playerName);
+    const isEndless = result.shiftMode === 'endless';
+    const endlessWave = Math.max(1, result.endlessWave || 1);
+    const newRecords = Array.isArray(result.newRecordLabels) ? result.newRecordLabels : [];
     const isZeroStars = result.stars === 0;
     const starsHtml = [1, 2, 3]
       .map((i) => `<span style="opacity:${i <= result.stars ? 1 : 0.25}">⭐</span>`)
@@ -109,8 +117,12 @@ export class DaySummaryModal {
         <div class="wood-board wood-board-summary">
           <div class="wood-inner">
             <div class="awning-header">
-              <span class="coin-badge">Dia ${result.dayNumber}</span>
-              <div class="board-sign">FIM DO EXPEDIENTE</div>
+              ${
+                isEndless
+                  ? `<span class="coin-badge summary-endless-badge">🌙 Onda ${endlessWave}</span>`
+                  : `<span class="coin-badge">Dia ${result.dayNumber}</span>`
+              }
+              <div class="board-sign">${isEndless ? 'FIM DA NOITE' : 'FIM DO EXPEDIENTE'}</div>
               <span class="coin-badge">${coinImg} ${save.coins}</span>
             </div>
             <div class="hub-body">
@@ -124,8 +136,21 @@ export class DaySummaryModal {
                 </div>
                 <div>
                   ${
+                    newRecords.length > 0
+                      ? `<div class="summary-new-record-banner" role="status">
+                           <span class="new-record-pill">🏆 Novo Recorde!</span>
+                           <span>${escapeHtml(newRecords.join(' • '))}</span>
+                         </div>`
+                      : ''
+                  }
+                  ${
                     isZeroStars
                       ? `<div class="summary-encourage-banner" role="status">💛 Expediente Difícil — Não desanime, amanhã será incrível!</div>`
+                      : ''
+                  }
+                  ${
+                    isEndless
+                      ? `<div class="stat-row" style="background:#EDE9FE"><span>🌙 Noite de Correria</span><span>Onda ${endlessWave}</span></div>`
                       : ''
                   }
                   <div class="stat-row"><span>Pedidos Servidos</span><span>${result.dishesServed} <small style="opacity:0.75">(${DIFFICULTY_LABEL[result.difficultyMode]})</small></span></div>
@@ -138,7 +163,7 @@ export class DaySummaryModal {
                   ${streakBonus > 0 ? `<div class="stat-row" style="background:#FFEDD5"><span>🔥 Bônus de Sequência${perfectStreak >= 2 ? ` (${perfectStreak} dias)` : ''}</span><span>+${streakBonus} ${coinImg}</span></div>` : ''}
                   ${perfectCooks > 0 ? `<div class="stat-row" style="background:#FEF9C3"><span>✨ Pontos Perfeitos</span><span>${perfectCooks}</span></div>` : ''}
                   ${result.managerIncome > 0 ? `<div class="stat-row"><span>💼 Renda da Rede (Cora)</span><span>+${result.managerIncome} ${coinImg}</span></div>` : ''}
-                  <div class="stat-row total"><span>Total do Dia</span><span>+${result.totalCoinsEarned} ${coinImg} &amp; +${result.repEarned}⭐</span></div>
+                  <div class="stat-row total"><span>${isEndless ? 'Total da Noite' : 'Total do Dia'}</span><span>+${result.totalCoinsEarned} ${coinImg} &amp; +${result.repEarned}⭐</span></div>
 
                   ${
                     goal
@@ -190,7 +215,7 @@ export class DaySummaryModal {
               }</button>
               ${
                 onStartNextDay
-                  ? `<button type="button" class="btn-green" id="sum-play-next-btn" style="flex:1.35">▶ Próximo Dia</button>`
+                  ? `<button type="button" class="btn-green" id="sum-play-next-btn" style="flex:1.35">${isEndless ? '🌙 Nova Noite' : '▶ Próximo Dia'}</button>`
                   : ''
               }
             </div>

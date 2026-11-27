@@ -26,6 +26,15 @@ export function renderAchievementsTab(
   const claimed = save.claimedAchievements;
   const coinImg = `<img class="inline-coin" src="./assets/sprites/ui/ui_coin.png" alt="moedas"/>`;
 
+  const rec = save.records || {
+    bestCombo: 0,
+    bestDayCoins: 0,
+    bestDishesInDay: 0,
+    bestEndlessDishes: 0,
+    bestEndlessScore: 0,
+    bestByRestaurant: {}
+  };
+
   const items = ACHIEVEMENTS.map((ach, index) => {
     const rawProgress = Math.max(0, ach.getProgress(save));
     const clamped = Math.min(rawProgress, ach.target);
@@ -44,8 +53,29 @@ export function renderAchievementsTab(
   const sorted = [...items].sort((a, b) => a.rank - b.rank || a.index - b.index);
 
   body.innerHTML = `
+    <div class="records-panel" aria-label="Seus recordes pessoais">
+      <div class="records-panel-title font-title">🏆 Seus Recordes</div>
+      <div class="records-grid">
+        <div class="record-tile">
+          <span class="record-val">${rec.bestCombo > 0 ? `🔥 x${rec.bestCombo}` : '🔥 0'}</span>
+          <span class="record-label">Melhor Combo</span>
+        </div>
+        <div class="record-tile">
+          <span class="record-val">${rec.bestDayCoins} ${coinImg}</span>
+          <span class="record-label">Maior Faturamento/Dia</span>
+        </div>
+        <div class="record-tile">
+          <span class="record-val">🍽️ ${rec.bestDishesInDay}</span>
+          <span class="record-label">Mais Pratos/Dia</span>
+        </div>
+        <div class="record-tile" title="${rec.bestEndlessScore > 0 ? `Melhor pontuação: ${rec.bestEndlessScore} moedas` : 'Jogue a Noite de Correria para marcar seu recorde'}">
+          <span class="record-val">🌙 ${rec.bestEndlessDishes > 0 ? `${rec.bestEndlessDishes}` : '—'}</span>
+          <span class="record-label">Melhor Noite de Correria</span>
+        </div>
+      </div>
+    </div>
     <div class="section-summary-bar">
-      <div class="section-summary-title font-title">🏆 Conquistas: ${completedCount}/${ACHIEVEMENTS.length} concluídas</div>
+      <div class="section-summary-title font-title">🏅 Conquistas: ${completedCount}/${ACHIEVEMENTS.length} concluídas</div>
       ${
         unclaimedCount > 0
           ? `<span class="ach-ready-pill">🎁 ${unclaimedCount} pronta${unclaimedCount > 1 ? 's' : ''} para resgatar!</span>`

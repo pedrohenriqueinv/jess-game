@@ -27,15 +27,21 @@
   <body>
     <div id="app">
       <div id="stage-wrap">
-        <canvas id="game-canvas"></canvas>
+        <canvas id="game-canvas" aria-label="Salão do restaurante Bistrô dos Bichos"></canvas>
         <div id="hud-root"></div>
         <div id="overlay-root"></div>
-        <div id="music-dock" class="music-dock hidden"></div>
+        <div id="music-dock" class="music-dock hidden" aria-hidden="true"></div>
       </div>
-      <div id="rotate-hint" class="rotate-hint hidden">
+      <div
+        id="rotate-hint"
+        class="rotate-hint hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rotate-hint-title"
+      >
         <div class="rotate-card">
           <div class="rotate-icon" aria-hidden="true">📱↻</div>
-          <h3>Vire o celular na horizontal</h3>
+          <h3 id="rotate-hint-title">Vire o celular na horizontal</h3>
           <p>O restaurante foi feito para ficar ainda mais gostoso de jogar no modo paisagem!</p>
           <button id="dismiss-rotate" type="button" class="btn-wood">Jogar mesmo assim</button>
         </div>
