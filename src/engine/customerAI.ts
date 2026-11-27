@@ -97,6 +97,10 @@ export function cheerCustomerOnInteract(host: CustomerSystemHost, cust: Customer
   return true;
 }
 
+export function getDifficultyPatienceDrainMult(diff: DayForecast['difficultyMode']): number {
+  return diff === 'cozy' ? 0.36 : diff === 'hard' ? 1.22 : diff === 'extreme' ? 1.35 : 0.58;
+}
+
 export function spawnCustomerAt(
   host: CustomerSystemHost,
   tableId: string,
@@ -159,7 +163,8 @@ export function spawnCustomerAt(
   if (cozy.patiencePct > 0) {
     maxPatience *= 1 + cozy.patiencePct / 100;
   }
-  if (diff === 'cozy') maxPatience *= 1.45;
+  if (diff === 'cozy') maxPatience *= 1.95;
+  else if (diff === 'normal') maxPatience *= 1.45;
   else if (diff === 'hard') maxPatience *= 0.78;
   else if (diff === 'extreme') maxPatience *= 0.68;
 
@@ -302,11 +307,11 @@ export function updateCustomersSystem(host: CustomerSystemHost, dt: number): voi
                 : 6.8
               : diff === 'cozy'
                 ? rush
-                  ? 6.0
-                  : 9.0
+                  ? 7.2
+                  : 10.5
                 : rush
-                  ? 5.2
-                  : 8.0;
+                  ? 6.0
+                  : 9.0;
         const endlessScale = isEndless
           ? Math.max(0.68, 1 - Math.max(0, host.endlessWave - 1) * 0.04)
           : 1.0;
@@ -319,8 +324,7 @@ export function updateCustomersSystem(host: CustomerSystemHost, dt: number): voi
     host.dirtyStallTimer = 0;
   }
 
-  const diffDrainMult =
-    diff === 'cozy' ? 0.58 : diff === 'hard' ? 1.22 : diff === 'extreme' ? 1.35 : 1.0;
+  const diffDrainMult = getDifficultyPatienceDrainMult(diff);
   const patienceDrainMult =
     diffDrainMult *
     (host.save.staff.host.hired && host.save.staff.host.level >= 2 ? 0.85 : 1.0);

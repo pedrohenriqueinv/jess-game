@@ -470,7 +470,9 @@ export function interactWithStationSystem(
       if (idleSlot && heldIdx !== -1) {
         const item = host.holding.splice(heldIdx, 1)[0];
         const conv = PREP_CONVERSIONS[item]!;
-        const speedMult = eq.prepLevel === 3 && eq.prepSpec === 'fast_cut' ? 0.52 : 1.0;
+        const diffPrepMult = host.difficultyMode === 'cozy' ? 0.85 : 1.0;
+        const speedMult =
+          (eq.prepLevel === 3 && eq.prepSpec === 'fast_cut' ? 0.52 : 1.0) * diffPrepMult;
         idleSlot.state = 'prepping';
         idleSlot.inputItem = item;
         idleSlot.outputItem = conv.output;
@@ -523,9 +525,10 @@ export function interactWithStationSystem(
         const item = host.holding.splice(heldIdx, 1)[0];
         const conv = COOK_CONVERSIONS[item]!;
         const diff = host.difficultyMode;
-        let cookMult = diff === 'extreme' ? 0.78 : diff === 'hard' ? 0.85 : 1.0;
+        let cookMult =
+          diff === 'extreme' ? 0.78 : diff === 'hard' ? 0.85 : diff === 'cozy' ? 0.88 : 1.0;
         let burnMult =
-          diff === 'cozy' ? 1.65 : diff === 'hard' ? 0.72 : diff === 'extreme' ? 0.62 : 1.0;
+          diff === 'cozy' ? 3.2 : diff === 'hard' ? 0.72 : diff === 'extreme' ? 0.62 : 1.65;
         if (eq.cookingLevel === 3) {
           if (eq.cookingSpec === 'griddle' || eq.cookingSpec === 'turbo_oven') cookMult *= 0.65;
           if (eq.cookingSpec === 'precision' || eq.cookingSpec === 'thermal_oven') burnMult *= 2.2;

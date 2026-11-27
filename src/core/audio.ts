@@ -425,6 +425,11 @@ function restaurantToTheme(restaurantId: RestaurantId): MusicTheme {
     : 'diner';
 }
 
+export const DEFAULT_MUSIC_VOLUME = 0.4;
+const MUSIC_BUS_MAX_GAIN = 0.92;
+const MUSIC_VOICE_SCALE = 5.0;
+const BRUSH_VOICE_SCALE = 4.0;
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -439,13 +444,14 @@ class SoundEngine {
   private paused = false;
   private inBackground = false;
   private musicSource: MusicSource = 'game';
-  private musicVolume = 0.28;
+  private musicVolume = DEFAULT_MUSIC_VOLUME;
   private musicTimer: number | null = null;
   private musicWanted = false;
   private noteIndex = 0;
   private currentTheme: MusicTheme = 'diner';
   private currentIntensity: MusicIntensity = 'normal';
   private activeIntervalMs = 0;
+  private lastMusicStepMs = -Infinity;
   private unlockedSilent = false;
   private lastSfxTime: Record<string, number> = {};
 
@@ -466,7 +472,7 @@ class SoundEngine {
           this.masterGain.connect(this.ctx.destination);
 
           this.musicGain = this.ctx.createGain();
-          this.musicGain.gain.value = this.musicVolume * 0.42;
+          this.musicGain.gain.value = this.musicVolume * MUSIC_BUS_MAX_GAIN;
 
           this.musicFilter = this.ctx.createBiquadFilter();
           this.musicFilter.type = 'lowpass';
@@ -537,10 +543,17 @@ class SoundEngine {
   }
 
   public setMusicVolume(volume: number): void {
-    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.28));
+    const clamped = Math.max(
+      0,
+      Math.min(1, Number.isFinite(volume) ? volume : DEFAULT_MUSIC_VOLUME)
+    );
     this.musicVolume = clamped;
     if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(clamped * 0.42, this.ctx.currentTime, 0.03);
+      this.musicGain.gain.setTargetAtTime(
+        clamped * MUSIC_BUS_MAX_GAIN,
+        this.ctx.currentTime,
+        0.03
+      );
     }
   }
 
@@ -634,7 +647,25 @@ class SoundEngine {
 
     // Handle both standard 'suspended' and iOS WebKit 'interrupted' states
     if ((ctx.state as string) !== 'running') {
-      void ctx.resume().catch(() => {});
+      void ctx
+        .resume()
+        .then(() => {
+          if (
+            this.musicWanted &&
+            this.musicEnabled &&
+            !this.paused &&
+            !this.inBackground &&
+            this.musicSource === 'game'
+          ) {
+            this.ensureMusicInterval(true);
+            const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            const stepMs = this.activeIntervalMs || this.computeStepMs();
+            if (this.isRunning() && nowMs - this.lastMusicStepMs >= stepMs * 0.6) {
+              this.playNextMusicStep();
+            }
+          }
+        })
+        .catch(() => {});
     }
 
     // Play a 1-sample silent buffer once inside a user gesture to unlock iOS Safari audio output
@@ -662,7 +693,7 @@ class SoundEngine {
   public startMusic(): void {
     this.musicWanted = true;
     if (!this.musicEnabled || this.paused || this.inBackground || this.musicSource !== 'game') return;
-    this.ensureMusicInterval();
+    this.ensureMusicInterval(true);
   }
 
   public stopMusic(): void {
@@ -670,42 +701,55 @@ class SoundEngine {
     this.clearMusicInterval();
   }
 
-  private ensureMusicInterval(): void {
+  private playNextMusicStep(): void {
+    const docHidden = typeof document !== 'undefined' && document.hidden;
+    if (!this.musicEnabled || this.paused || this.inBackground || docHidden) return;
+    if (!this.isRunning()) return;
+
+    this.lastMusicStepMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+    const pat = THEME_PATTERNS[this.currentTheme];
+    const idx = this.noteIndex++;
+    const step = idx % pat.melody.length;
+    const melFreq = pat.melody[step];
+    const bassFreq = pat.bass[step];
+    const stepSec = (this.activeIntervalMs || pat.stepMs) / 1000;
+    const barIdx = Math.floor(step / 4) % pat.chords.length;
+    const chord = pat.chords[barIdx];
+
+    // 1. Warm expressive lead melody with restaurant-specific timbre
+    if (melFreq > 0) {
+      this.scheduleLeadNote(melFreq, pat.leadTimbre, stepSec, step);
+    }
+
+    // 2. Warm supportive bassline (fundamental + soft 2nd harmonic for iPhone speaker presence)
+    if (bassFreq > 0) {
+      this.scheduleBassNote(bassFreq, pat.bassWave, stepSec);
+    }
+
+    // 3. Genre-tailored harmonic accompaniment & chord voicings
+    this.scheduleAccompaniment(chord, pat.accomp, step, stepSec);
+
+    // 4. Ultra-soft bandpass noise brush / shaker pulse
+    this.schedulePercussion(pat, step, stepSec);
+  }
+
+  private ensureMusicInterval(playImmediate = false): void {
     if (this.musicTimer !== null || this.musicSource !== 'game') return;
     if (typeof window === 'undefined') return;
     const stepMs = this.computeStepMs();
     this.activeIntervalMs = stepMs;
     this.updateMusicFilterCutoff();
 
+    if (playImmediate && this.isRunning()) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (nowMs - this.lastMusicStepMs >= stepMs * 0.6) {
+        this.playNextMusicStep();
+      }
+    }
+
     this.musicTimer = window.setInterval(() => {
-      const docHidden = typeof document !== 'undefined' && document.hidden;
-      if (!this.musicEnabled || this.paused || this.inBackground || docHidden) return;
-      if (!this.isRunning()) return;
-
-      const pat = THEME_PATTERNS[this.currentTheme];
-      const idx = this.noteIndex++;
-      const step = idx % pat.melody.length;
-      const melFreq = pat.melody[step];
-      const bassFreq = pat.bass[step];
-      const stepSec = this.activeIntervalMs / 1000;
-      const barIdx = Math.floor(step / 4) % pat.chords.length;
-      const chord = pat.chords[barIdx];
-
-      // 1. Warm expressive lead melody with restaurant-specific timbre
-      if (melFreq > 0) {
-        this.scheduleLeadNote(melFreq, pat.leadTimbre, stepSec, step);
-      }
-
-      // 2. Warm supportive bassline (fundamental + soft 2nd harmonic for iPhone speaker presence)
-      if (bassFreq > 0) {
-        this.scheduleBassNote(bassFreq, pat.bassWave, stepSec);
-      }
-
-      // 3. Genre-tailored harmonic accompaniment & chord voicings
-      this.scheduleAccompaniment(chord, pat.accomp, step, stepSec);
-
-      // 4. Ultra-soft bandpass noise brush / shaker pulse
-      this.schedulePercussion(pat, step, stepSec);
+      this.playNextMusicStep();
     }, stepMs);
   }
 
@@ -982,7 +1026,7 @@ class SoundEngine {
       const now = this.ctx.currentTime + Math.max(0, delay);
       const dur = Math.min(0.1, Math.max(0.025, duration));
       const floor = 0.0004;
-      const peak = Math.max(floor * 2, volume);
+      const peak = Math.max(floor * 2, volume * BRUSH_VOICE_SCALE);
 
       const src = this.ctx.createBufferSource();
       const gain = this.ctx.createGain();
@@ -1072,7 +1116,7 @@ class SoundEngine {
       const dur = Math.max(0.05, duration);
       const atk = Math.min(Math.max(0.005, attack), dur * 0.4);
       const floor = 0.0005;
-      const peak = Math.max(floor * 2, volume);
+      const peak = Math.max(floor * 2, volume * MUSIC_VOICE_SCALE);
 
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();

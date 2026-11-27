@@ -260,7 +260,7 @@ function sanitizeRecords(raw: unknown): PlayerRecords {
 
 export function createDefaultSave(): SaveData {
   return {
-    version: 2,
+    version: 3,
     initialized: false,
     playerName: 'Chef Bia',
     restaurantName: 'Bistrô do Bairro',
@@ -351,7 +351,7 @@ export function createDefaultSave(): SaveData {
     graphicsQuality: 'high',
     soundEnabled: true,
     musicEnabled: true,
-    musicVolume: 0.28,
+    musicVolume: 0.4,
     musicSource: 'game',
     vibrationEnabled: true,
     pinnedGoal: {
@@ -442,10 +442,17 @@ export function sanitizeSaveObject(rawParsed: unknown): SaveData {
         : def.pinnedGoal;
 
   const selectedShiftMode: ShiftMode = parsed.selectedShiftMode === 'endless' ? 'endless' : 'normal';
+  const rawVersion =
+    typeof parsed.version === 'number' && Number.isFinite(parsed.version) ? parsed.version : 0;
+  const needsV3MusicMigration = rawVersion < 3;
+  const sanitizedMusicVolume =
+    typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+      ? Math.max(0, Math.min(1, parsed.musicVolume))
+      : def.musicVolume;
 
   return {
     ...def,
-    version: 2,
+    version: 3,
     initialized: typeof parsed.initialized === 'boolean' ? parsed.initialized : def.initialized,
     playerName:
       typeof parsed.playerName === 'string' && parsed.playerName.trim()
@@ -495,11 +502,14 @@ export function sanitizeSaveObject(rawParsed: unknown): SaveData {
       ? (parsed.graphicsQuality as GraphicsQuality)
       : def.graphicsQuality,
     soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : def.soundEnabled,
-    musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : def.musicEnabled,
-    musicVolume:
-      typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
-        ? Math.max(0, Math.min(1, parsed.musicVolume))
-        : def.musicVolume,
+    musicEnabled: needsV3MusicMigration
+      ? true
+      : typeof parsed.musicEnabled === 'boolean'
+        ? parsed.musicEnabled
+        : def.musicEnabled,
+    musicVolume: needsV3MusicMigration
+      ? Math.max(0.4, sanitizedMusicVolume)
+      : sanitizedMusicVolume,
     musicSource: 'game' as MusicSource,
     vibrationEnabled:
       typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : def.vibrationEnabled,
@@ -597,10 +607,15 @@ export function importSaveFromCode(
   }
 
   const obj = parsed as Record<string, unknown>;
-  if (obj.version !== undefined && obj.version !== 1 && obj.version !== 2) {
+  if (
+    obj.version !== undefined &&
+    obj.version !== 1 &&
+    obj.version !== 2 &&
+    obj.version !== 3
+  ) {
     return { ok: false, error: 'Versão de backup não suportada.' };
   }
-  const hasVersion = obj.version === 1 || obj.version === 2;
+  const hasVersion = obj.version === 1 || obj.version === 2 || obj.version === 3;
   const hasKnownField =
     typeof obj.coins === 'number' ||
     typeof obj.playerName === 'string' ||

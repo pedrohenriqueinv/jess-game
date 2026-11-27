@@ -425,7 +425,7 @@ export interface HudSnapshot {
 }
 
 export interface SaveData {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   initialized: boolean;
   playerName: string;
   restaurantName: string;

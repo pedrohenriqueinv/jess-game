@@ -31,6 +31,7 @@ import { getUnlockedRecipesForDay, RECIPES } from '../data/recipes';
 import { RESTAURANTS } from '../data/restaurants';
 import {
   cheerCustomerOnInteract,
+  getDifficultyPatienceDrainMult,
   pickCustomerDialogue,
   updateCustomersSystem
 } from './customerAI';
@@ -860,9 +861,7 @@ export class GameEngine {
     if (activeCard === 'golden_tips') patienceNetMult *= 1.1;
 
     if (patienceNetMult !== 1.0) {
-      const diff = this.forecast.difficultyMode;
-      const diffDrainMult =
-        diff === 'cozy' ? 0.58 : diff === 'hard' ? 1.22 : diff === 'extreme' ? 1.35 : 1.0;
+      const diffDrainMult = getDifficultyPatienceDrainMult(this.forecast.difficultyMode);
       const baseDrain =
         dt *
         diffDrainMult *

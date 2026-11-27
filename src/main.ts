@@ -1,6 +1,6 @@
 import './styles/main.css';
 import { sprites } from './art/spriteLoader';
-import { audio } from './core/audio';
+import { audio, DEFAULT_MUSIC_VOLUME } from './core/audio';
 import { getRestaurantDay, loadSave, persistSave, resetSave } from './core/save';
 import { DaySummaryResult, GraphicsQuality, ItemId, SaveData } from './core/types';
 import { getUnlockedRecipesForDay } from './data/recipes';
@@ -41,7 +41,7 @@ function syncReducedMotionClass(): void {
 
 function syncMusicPlayback(triggerPlay = false): void {
   audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
-  audio.setMusicVolume(save.musicVolume ?? 0.28);
+  audio.setMusicVolume(save.musicVolume ?? DEFAULT_MUSIC_VOLUME);
   audio.setMusicSource('game');
 
   if (!save.musicEnabled) {
@@ -304,8 +304,8 @@ function openPauseModal(): void {
               </div>
               <div class="music-volume-row">
                 <label for="p-vol-slider">🔉 Volume</label>
-                <input id="p-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? 0.28) * 100)}" aria-label="Volume da música" />
-                <span id="p-vol-label" class="music-vol-pct">${Math.round((save.musicVolume ?? 0.28) * 100)}%</span>
+                <input id="p-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? DEFAULT_MUSIC_VOLUME) * 100)}" aria-label="Volume da música" />
+                <span id="p-vol-label" class="music-vol-pct">${Math.round((save.musicVolume ?? DEFAULT_MUSIC_VOLUME) * 100)}%</span>
               </div>
               <button class="btn-wood btn-danger" id="p-end" style="min-height:44px">
                 ${engine?.forecast.shiftMode === 'endless' ? '🏁 Encerrar Noite Agora' : '🏁 Encerrar Dia Agora'}
@@ -361,6 +361,7 @@ function openPauseModal(): void {
     pVolSlider?.addEventListener('input', () => {
       const vol = Math.max(0, Math.min(1, Number(pVolSlider.value) / 100));
       save.musicVolume = vol;
+      if (save.musicEnabled && vol > 0) audio.unlock();
       audio.setMusicVolume(vol);
       if (pVolLabel) pVolLabel.textContent = `${Math.round(vol * 100)}%`;
       persistSave(save);
@@ -387,6 +388,7 @@ async function openHub(tab: 'open' | 'upgrades' = 'open'): Promise<void> {
   hud.hide();
   audio.setPaused(false);
   audio.setMusicTheme(save.currentRestaurant);
+  syncMusicPlayback(save.musicEnabled);
 
   const forecast = buildForecast(save);
   bgPreviewEngine = new GameEngine(save, forecast, () => {}, () => {});
@@ -468,7 +470,9 @@ async function showTitle(): Promise<void> {
   pauseModalOpen = false;
   engine = null;
   hud.hide();
+  audio.setPaused(false);
   audio.setMusicTheme(save.currentRestaurant);
+  syncMusicPlayback(save.musicEnabled);
 
   const forecast = buildForecast(save);
   bgPreviewEngine = new GameEngine(save, forecast, () => {}, () => {});
@@ -483,7 +487,7 @@ async function showTitle(): Promise<void> {
     save,
     () => {
       audio.unlock();
-      syncMusicPlayback(true);
+      syncMusicPlayback(save.musicEnabled);
       void openHub('open');
     },
     (q) => {
@@ -493,12 +497,16 @@ async function showTitle(): Promise<void> {
   );
 }
 
-// Global iOS Safari WebAudio gesture unlock
+// Global WebAudio gesture unlock (iOS Safari + desktop): unlock AudioContext and ensure BGM starts on first interaction
 const unlockOnGesture = () => {
   audio.unlock();
+  if (siteUnlocked && save.musicEnabled && !pauseModalOpen && !(engine && engine.paused)) {
+    syncMusicPlayback(true);
+  }
 };
 window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
 window.addEventListener('touchstart', unlockOnGesture, { passive: true });
+window.addEventListener('keydown', unlockOnGesture, { passive: true });
 
 // Pointer Events (unified touch, pen, mouse) with primary-pointer & iOS callout/zoom guards
 canvas.addEventListener('pointerdown', (e) => {
@@ -661,7 +669,7 @@ async function bootstrap(): Promise<void> {
   checkOrientation();
   await sprites.preloadAll();
   audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
-  audio.setMusicVolume(save.musicVolume ?? 0.28);
+  audio.setMusicVolume(save.musicVolume ?? DEFAULT_MUSIC_VOLUME);
   audio.setMusicSource('game');
   await openPasswordGate(overlayRoot);
   siteUnlocked = true;

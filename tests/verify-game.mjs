@@ -784,7 +784,7 @@ await runSection(
  * BLOCO 2 · MIGRAÇÃO SEGURA DE SAVE v1 → v2 & FALLBACK ANTI-CORRUPÇÃO
  * ========================================================================= */
 
-await runSection('2', 'Migração segura de Save v1 → v2, persistência v2 e fallback de corrupção', () => {
+await runSection('2', 'Migração segura de Save v1/v2 → v3, persistência v3 e fallback de corrupção', () => {
   const SAVE_KEY = 'bistro_dos_bichos_save_v1';
   dom.localStorage.clear();
 
@@ -859,7 +859,13 @@ await runSection('2', 'Migração segura de Save v1 → v2, persistência v2 e f
   dom.localStorage.setItem(SAVE_KEY, JSON.stringify(legacyV1));
   const migrated = gameMod.loadSave();
 
-  check(migrated.version === 2, `Save migrado deve ter version === 2 (obteve ${migrated.version})`);
+  check(migrated.version === 3, `Save migrado deve ter version === 3 (obteve ${migrated.version})`);
+  check(migrated.musicEnabled === true, 'Save v1 migrado para v3 deve ligar música (musicEnabled=true)');
+  check(migrated.musicSource === 'game', `Save migrado deve usar musicSource='game' (obteve ${migrated.musicSource})`);
+  check(
+    migrated.musicVolume >= 0.35,
+    `Save migrado deve garantir musicVolume >= 0.35 (obteve ${migrated.musicVolume})`
+  );
   check(migrated.coins === 1234, `Moedas preservadas: 1234 !== ${migrated.coins}`);
   check(migrated.reputation === 99, `Reputação preservada: 99 !== ${migrated.reputation}`);
   check(migrated.playerName === 'Chef Jessy', 'playerName preservado');
@@ -903,7 +909,27 @@ await runSection('2', 'Migração segura de Save v1 → v2, persistência v2 e f
     `Save v1 migrado deve incluir ['none', 'clara'] em unlockedPets (obteve ${JSON.stringify(migrated.unlockedPets)})`
   );
 
-  // Roundtrip v2 save with new difficulty, graphicsQuality, new restaurant, new accessories & pets
+  // Legacy v2 save with music OFF / quiet 0.28 migrates cleanly to v3 with music ON & audible volume >= 0.35
+  dom.localStorage.setItem(
+    SAVE_KEY,
+    JSON.stringify({
+      ...legacyV1,
+      version: 2,
+      musicEnabled: false,
+      musicVolume: 0.28,
+      musicSource: 'spotify'
+    })
+  );
+  const migratedV2 = gameMod.loadSave();
+  check(
+    migratedV2.version === 3 &&
+      migratedV2.musicEnabled === true &&
+      migratedV2.musicSource === 'game' &&
+      migratedV2.musicVolume >= 0.35,
+    `Migração v2→v3 deveria ligar música e elevar volume (obteve v=${migratedV2.version}, on=${migratedV2.musicEnabled}, src=${migratedV2.musicSource}, vol=${migratedV2.musicVolume})`
+  );
+
+  // Roundtrip v3 save preserves explicit musicEnabled=false & custom volume, difficulty, graphicsQuality, accessories & pets
   migrated.difficultyMode = 'extreme';
   migrated.graphicsQuality = 'medium';
   migrated.currentRestaurant = 'michelin';
@@ -911,10 +937,17 @@ await runSection('2', 'Migração segura de Save v1 → v2, persistência v2 e f
   migrated.accessories = [...EXPECTED_ACCESSORIES];
   migrated.equippedPet = 'mochi';
   migrated.unlockedPets.push('mochi');
+  migrated.musicEnabled = false;
+  migrated.musicVolume = 0.2;
   gameMod.persistSave(migrated);
 
   const reloaded = gameMod.loadSave();
-  check(reloaded.version === 2, 'Roundtrip v2 mantém version 2');
+  check(reloaded.version === 3, 'Roundtrip v3 mantém version 3');
+  check(reloaded.musicEnabled === false, 'Roundtrip v3 respeita musicEnabled=false escolhido pelo usuário');
+  check(
+    Math.abs(reloaded.musicVolume - 0.2) < 0.001,
+    `Roundtrip v3 preserva musicVolume customizado (obteve ${reloaded.musicVolume})`
+  );
   check(reloaded.difficultyMode === 'extreme', 'Roundtrip preserva difficultyMode extreme');
   check(reloaded.graphicsQuality === 'medium', 'Roundtrip preserva graphicsQuality medium');
   check(reloaded.currentRestaurant === 'michelin', 'Roundtrip preserva currentRestaurant michelin');
@@ -961,7 +994,7 @@ await runSection('2', 'Migração segura de Save v1 → v2, persistência v2 e f
     );
   }
 
-  return 'Migração v1→v2 (1234 moedas, 99 rep, backfill 3 restaurantes), roundtrip v2 e 4 cargas corrompidas OK';
+  return 'Migração v1/v2→v3 (1234 moedas, música ON >=0.35), roundtrip v3 (mute persistido) e 4 cargas corrompidas OK';
 });
 
 /* =========================================================================
@@ -6415,6 +6448,118 @@ await runSection(
       );
 
       return `combo_master (4 mesas sujas -> spawned=${cmEngine.spawnedCount}, served=${cmEngine.dishesServed}, pia=${cmSink.dirtyCount}) + Backup UTF-8/rejeição + Prestígio/Aconchego=0 no Dia 1 OK`;
+    })
+);
+
+await runSection(
+  '9L',
+  'Teste L · Rebalanceamento de Dificuldade (normal=antigo cozy, cozy mais fácil) & Música ON Audível',
+  () =>
+    withDeterministicRandom(20261128, () => {
+      // 1) Difficulty patience, drain, burn, cook & prep progression (cozy < normal < hard < extreme)
+      check(
+        typeof gameMod.getDifficultyPatienceDrainMult === 'function',
+        'getDifficultyPatienceDrainMult não exportado em customerAI.ts'
+      );
+      const drainCozy = gameMod.getDifficultyPatienceDrainMult('cozy');
+      const drainNorm = gameMod.getDifficultyPatienceDrainMult('normal');
+      const drainHard = gameMod.getDifficultyPatienceDrainMult('hard');
+      const drainExt = gameMod.getDifficultyPatienceDrainMult('extreme');
+      check(
+        Math.abs(drainNorm - 0.58) < 0.001,
+        `normal drain esperado 0.58 (antigo cozy), obteve ${drainNorm}`
+      );
+      check(
+        Math.abs(drainCozy - 0.36) < 0.001 && drainCozy < drainNorm,
+        `cozy drain esperado 0.36 (< normal ${drainNorm}), obteve ${drainCozy}`
+      );
+      check(
+        drainHard > drainNorm && drainExt > drainHard,
+        `hard (${drainHard}) e extreme (${drainExt}) devem drenar mais rápido que normal (${drainNorm})`
+      );
+
+      const measureDiff = (diff) => {
+        const s = createTestSave({
+          currentRestaurant: 'diner',
+          controlMode: 'teleport',
+          difficultyMode: diff
+        });
+        const eng = new gameMod.GameEngine(s, gameMod.buildForecast(s), () => {}, () => {});
+        eng.customers = [];
+        const tb = eng.rest.tables[0];
+        gameMod.spawnCustomerAt(eng, tb.id, tb.x, tb.y, false);
+        const cust = eng.customers[0];
+
+        const cookSt = eng.stations.find((st) => st.bp.type === 'cooking');
+        const prepSt = eng.stations.find((st) => st.bp.type === 'prep');
+        eng.holding = ['prep_potato'];
+        eng.handleWorldTap(cookSt.bp.x + 20, cookSt.bp.y + 20);
+        const burner = cookSt.burners[0];
+
+        eng.holding = ['raw_tomato'];
+        eng.handleWorldTap(prepSt.bp.x + 20, prepSt.bp.y + 20);
+
+        return {
+          patience: cust.maxPatience,
+          cookDuration: burner.cookDuration,
+          burnDuration: burner.burnDuration,
+          prepDuration: prepSt.prepSlots[0].duration
+        };
+      };
+
+      const mCozy = measureDiff('cozy');
+      const mNorm = measureDiff('normal');
+      const mHard = measureDiff('hard');
+
+      check(
+        Math.abs(mNorm.patience - 42 * 1.45) < 0.2,
+        `normal patience esperado ~60.9s (antigo cozy), obteve ${mNorm.patience.toFixed(2)}s`
+      );
+      check(
+        Math.abs(mCozy.patience - 42 * 1.95) < 0.2 && mCozy.patience > mNorm.patience,
+        `cozy patience esperado ~81.9s (> normal ${mNorm.patience.toFixed(1)}s), obteve ${mCozy.patience.toFixed(2)}s`
+      );
+      check(
+        mCozy.burnDuration > mNorm.burnDuration * 1.8 && mNorm.burnDuration > mHard.burnDuration * 2.0,
+        `burnDuration deve obedecer cozy (${mCozy.burnDuration.toFixed(1)}s) > normal (${mNorm.burnDuration.toFixed(1)}s) > hard (${mHard.burnDuration.toFixed(1)}s)`
+      );
+      check(
+        mCozy.cookDuration < mNorm.cookDuration && mCozy.prepDuration < mNorm.prepDuration,
+        `cozy deve cozinhar/preparar mais rápido que normal (cook ${mCozy.cookDuration.toFixed(2)} vs ${mNorm.cookDuration.toFixed(2)}, prep ${mCozy.prepDuration.toFixed(2)} vs ${mNorm.prepDuration.toFixed(2)})`
+      );
+
+      // 2) Music ON by default, audible gain chain & autoplay wiring
+      const fresh = gameMod.createDefaultSave();
+      check(
+        fresh.version === 3 &&
+          fresh.musicEnabled === true &&
+          fresh.musicSource === 'game' &&
+          fresh.musicVolume >= 0.35,
+        `createDefaultSave() deve ligar música com volume >= 0.35 (obteve v=${fresh.version}, on=${fresh.musicEnabled}, src=${fresh.musicSource}, vol=${fresh.musicVolume})`
+      );
+      check(
+        typeof gameMod.DEFAULT_MUSIC_VOLUME === 'number' && gameMod.DEFAULT_MUSIC_VOLUME >= 0.35,
+        `DEFAULT_MUSIC_VOLUME esperado >= 0.35, obteve ${String(gameMod.DEFAULT_MUSIC_VOLUME)}`
+      );
+
+      const audioSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'core', 'audio.ts'), 'utf8');
+      const busMatch = audioSrc.match(/MUSIC_BUS_MAX_GAIN\s*=\s*([0-9.]+)/);
+      const voiceMatch = audioSrc.match(/MUSIC_VOICE_SCALE\s*=\s*([0-9.]+)/);
+      const busGain = busMatch ? Number(busMatch[1]) : 0;
+      const voiceScale = voiceMatch ? Number(voiceMatch[1]) : 0;
+      check(
+        busGain >= 0.8 && voiceScale >= 4.0,
+        `Cadeia de ganho audível ausente em audio.ts (MUSIC_BUS_MAX_GAIN=${busGain}, MUSIC_VOICE_SCALE=${voiceScale})`
+      );
+
+      const mainSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.ts'), 'utf8');
+      check(
+        mainSrc.includes('syncMusicPlayback(save.musicEnabled)') &&
+          /pointerdown[\s\S]{0,200}keydown|keydown[\s\S]{0,200}pointerdown/.test(mainSrc),
+        'src/main.ts deve registrar desbloqueio de áudio por gesto global e iniciar BGM no Title/Hub'
+      );
+
+      return `cozy (pat=${mCozy.patience.toFixed(1)}s, drain=${drainCozy}, burn=${mCozy.burnDuration.toFixed(1)}s) < normal (pat=${mNorm.patience.toFixed(1)}s, drain=${drainNorm}, burn=${mNorm.burnDuration.toFixed(1)}s) + música ON vol=${fresh.musicVolume} (bus=${busGain}, voice=${voiceScale}x) OK`;
     })
 );
 

@@ -46,8 +46,8 @@ export function renderOpenDayTab(
   }
 
   const diffMeta: { id: DifficultyMode; label: string; hint: string }[] = [
-    { id: 'cozy', label: '🌸 Aconchego', hint: 'Clientes super pacientes e cozimento sem pressa.' },
-    { id: 'normal', label: '🔥 Clássico', hint: 'Ritmo equilibrado padrão da cidade.' },
+    { id: 'cozy', label: '🌸 Aconchego', hint: 'Ultra tranquilo: paciência máxima, preparo ágil e quase sem risco de queimar.' },
+    { id: 'normal', label: '🔥 Clássico', hint: 'Ritmo suave e aconchegante: clientes bem pacientes e fogo tolerante.' },
     { id: 'hard', label: '⚡ Correria', hint: 'Paciência menor, cozinha mais rápida, +15% moedas e +30% gorjetas.' },
     { id: 'extreme', label: '👑 Chef Master', hint: 'Pico duplo, VIPs 3x e 2º pedido em mesa — +45% moedas e +60% gorjetas!' }
   ];

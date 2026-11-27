@@ -1,4 +1,4 @@
-import { audio } from '../../core/audio';
+import { audio, DEFAULT_MUSIC_VOLUME } from '../../core/audio';
 import { exportSaveToCode, importSaveFromCode, persistSave } from '../../core/save';
 import { DifficultyMode, GraphicsQuality, SaveData } from '../../core/types';
 import { escapeHtml } from './shared';
@@ -78,8 +78,8 @@ export function renderSettingsTab(
         <button type="button" class="tab-pill ${save.musicEnabled ? 'active' : ''}" id="set-mus">🎵 Música: ${save.musicEnabled ? 'Ligada' : 'Desligada'}</button>
         <div class="music-volume-row" style="width:100%">
           <label for="set-vol-slider">🔉 Volume</label>
-          <input id="set-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? 0.28) * 100)}" aria-label="Volume da música" />
-          <span id="set-vol-label" class="music-vol-pct">${Math.round((save.musicVolume ?? 0.28) * 100)}%</span>
+          <input id="set-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? DEFAULT_MUSIC_VOLUME) * 100)}" aria-label="Volume da música" />
+          <span id="set-vol-label" class="music-vol-pct">${Math.round((save.musicVolume ?? DEFAULT_MUSIC_VOLUME) * 100)}%</span>
         </div>
         ${
           supportsVibrate
@@ -184,6 +184,10 @@ export function renderSettingsTab(
   });
   body.querySelector('#set-mus')?.addEventListener('click', () => {
     save.musicEnabled = !save.musicEnabled;
+    if (save.musicEnabled) {
+      audio.unlock();
+      audio.setPaused(false);
+    }
     audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
     if (save.musicEnabled) audio.startMusic();
     audio.tap();
@@ -196,6 +200,10 @@ export function renderSettingsTab(
   volSlider?.addEventListener('input', () => {
     const vol = Math.max(0, Math.min(1, Number(volSlider.value) / 100));
     save.musicVolume = vol;
+    if (save.musicEnabled && vol > 0) {
+      audio.unlock();
+      audio.startMusic();
+    }
     audio.setMusicVolume(vol);
     if (volLabel) volLabel.textContent = `${Math.round(vol * 100)}%`;
     persistSave(save);
@@ -274,7 +282,7 @@ export function renderSettingsTab(
       document.body.classList.toggle('reduced-motion', Boolean(save.reducedMotion));
     }
     audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
-    audio.setMusicVolume(save.musicVolume ?? 0.28);
+    audio.setMusicVolume(save.musicVolume ?? DEFAULT_MUSIC_VOLUME);
     onQualityChange?.(save.graphicsQuality);
     onMusicChange?.();
     audio.victory();
