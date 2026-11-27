@@ -6,6 +6,8 @@ import {
   drawExtraCelebrationAccent,
   drawExtraEyeStyle,
   drawExtraHairStyle,
+  drawFittedAccessoryCanvas,
+  drawFittedHatCanvas,
   drawGeneratedAccessory,
   drawGeneratedHat,
   drawGeneratedOutfit,
@@ -113,6 +115,7 @@ const CUSTOM_VECTOR_OUTFITS = new Set<string>([
 ]);
 
 const HAT_OVERLAY_KEYS: Record<string, string> = {
+  straw: 'wardrobe/hat_straw',
   toque: 'wardrobe/hat_toque',
   beret: 'wardrobe/hat_beret',
   diner_cap: 'wardrobe/hat_diner',
@@ -129,57 +132,57 @@ const ACCESSORY_OVERLAY_KEYS: Record<string, string> = {
 const SPRITE_ANCHORS: Record<CanonicalChefSpriteKey, ChefSpriteAnchors> = {
   'chef_poses/idle': {
     feet: [0.515, 0.985],
-    head: [0.54, 0.39],
-    hat: [0.46, 0.14],
-    eyes: { x: 0.59, y: 0.38, span: 0.24 },
-    chest: [0.55, 0.68],
-    neckY: 0.51,
+    head: [0.54, 0.365],
+    hat: [0.51, 0.195],
+    eyes: { x: 0.585, y: 0.372, span: 0.215 },
+    chest: [0.582, 0.658],
+    neckY: 0.495,
     hand: [0.81, 0.67],
-    defaultHat: 'straw',
+    defaultHat: 'toque',
     isCanonicalDiner: true,
     baseHeight: 75
   },
   'chef_poses/walking': {
     feet: [0.51, 0.985],
-    head: [0.53, 0.385],
-    hat: [0.46, 0.135],
-    eyes: { x: 0.58, y: 0.375, span: 0.24 },
-    chest: [0.54, 0.665],
-    neckY: 0.505,
+    head: [0.535, 0.365],
+    hat: [0.505, 0.195],
+    eyes: { x: 0.58, y: 0.372, span: 0.21 },
+    chest: [0.578, 0.655],
+    neckY: 0.495,
     hand: [0.84, 0.65],
-    defaultHat: 'straw',
+    defaultHat: 'toque',
     isCanonicalDiner: true,
     baseHeight: 75
   },
   'chef_poses/celebrating': {
     feet: [0.5, 0.985],
-    head: [0.55, 0.37],
-    hat: [0.4, 0.13],
-    eyes: { x: 0.61, y: 0.355, span: 0.22 },
-    chest: [0.58, 0.61],
-    neckY: 0.48,
+    head: [0.555, 0.34],
+    hat: [0.535, 0.195],
+    eyes: { x: 0.61, y: 0.34, span: 0.195 },
+    chest: [0.605, 0.625],
+    neckY: 0.468,
     hand: [0.89, 0.3],
-    defaultHat: 'straw',
+    defaultHat: 'toque',
     isCanonicalDiner: true,
     hasRays: true,
     baseHeight: 72
   },
   'chef_skins/diner': {
     feet: [0.465, 0.985],
-    head: [0.49, 0.395],
-    hat: [0.42, 0.14],
-    eyes: { x: 0.54, y: 0.38, span: 0.22 },
-    chest: [0.5, 0.67],
-    neckY: 0.51,
+    head: [0.485, 0.365],
+    hat: [0.46, 0.195],
+    eyes: { x: 0.525, y: 0.372, span: 0.192 },
+    chest: [0.525, 0.658],
+    neckY: 0.495,
     hand: [0.89, 0.455],
-    defaultHat: 'straw',
+    defaultHat: 'toque',
     isCanonicalDiner: true,
     baseHeight: 75
   },
   'chef_skins/retro': {
     feet: [0.5, 0.991],
     head: [0.494, 0.336],
-    hat: [0.471, 0.145],
+    hat: [0.482, 0.18],
     eyes: { x: 0.527, y: 0.34, span: 0.19 },
     chest: [0.49, 0.67],
     neckY: 0.555,
@@ -191,7 +194,7 @@ const SPRITE_ANCHORS: Record<CanonicalChefSpriteKey, ChefSpriteAnchors> = {
   'chef_skins/cafe': {
     feet: [0.5, 0.991],
     head: [0.51, 0.316],
-    hat: [0.487, 0.122],
+    hat: [0.495, 0.165],
     eyes: { x: 0.542, y: 0.32, span: 0.195 },
     chest: [0.506, 0.658],
     neckY: 0.535,
@@ -203,7 +206,7 @@ const SPRITE_ANCHORS: Record<CanonicalChefSpriteKey, ChefSpriteAnchors> = {
   'chef_skins/pizza': {
     feet: [0.5, 0.991],
     head: [0.49, 0.345],
-    hat: [0.467, 0.168],
+    hat: [0.478, 0.19],
     eyes: { x: 0.517, y: 0.349, span: 0.188 },
     chest: [0.486, 0.667],
     neckY: 0.56,
@@ -215,7 +218,7 @@ const SPRITE_ANCHORS: Record<CanonicalChefSpriteKey, ChefSpriteAnchors> = {
   'chef_skins/pastry': {
     feet: [0.5, 0.991],
     head: [0.494, 0.35],
-    hat: [0.474, 0.172],
+    hat: [0.482, 0.195],
     eyes: { x: 0.522, y: 0.355, span: 0.17 },
     chest: [0.491, 0.67],
     neckY: 0.565,
@@ -227,7 +230,7 @@ const SPRITE_ANCHORS: Record<CanonicalChefSpriteKey, ChefSpriteAnchors> = {
   'chef_skins/beach': {
     feet: [0.5, 0.991],
     head: [0.492, 0.307],
-    hat: [0.475, 0.122],
+    hat: [0.482, 0.162],
     eyes: { x: 0.518, y: 0.309, span: 0.146 },
     chest: [0.49, 0.647],
     neckY: 0.525,
@@ -249,6 +252,7 @@ interface CachedChefCanvas {
 const MAX_CHEF_CACHE = 96;
 const chefCompositeCache = new Map<string, CachedChefCanvas>();
 const cleanedWardrobeCache = new Map<string, HTMLCanvasElement>();
+const holePatchedBaseCache = new Map<string, HTMLCanvasElement>();
 let chefContactShadowStamp: HTMLCanvasElement | null = null;
 let chefWarmRimStamp: HTMLCanvasElement | null = null;
 const chefEmissiveAuraStamps = new Map<string, HTMLCanvasElement>();
@@ -394,13 +398,139 @@ function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
 }
 
-const EXTRA_POSE_OVERRIDES: Partial<
-  Record<ChefSpriteKey, { base: CanonicalChefSpriteKey; feetX?: number; hand?: [number, number] }>
-> = {
-  'chef_poses/worried': { base: 'chef_poses/idle' },
+interface ExtraPoseOverride {
+  base: CanonicalChefSpriteKey;
+  feetX?: number;
+  hand?: [number, number];
+  head?: [number, number];
+  hat?: [number, number];
+  eyes?: { x: number; y: number; span: number };
+  chest?: [number, number];
+  neckY?: number;
+}
+
+const EXTRA_POSE_OVERRIDES: Partial<Record<ChefSpriteKey, ExtraPoseOverride>> = {
+  'chef_poses/worried': {
+    base: 'chef_poses/idle',
+    feetX: 0.44,
+    head: [0.455, 0.365],
+    hat: [0.425, 0.195],
+    eyes: { x: 0.495, y: 0.378, span: 0.175 },
+    chest: [0.475, 0.655],
+    neckY: 0.495
+  },
   'chef_poses/walking2': { base: 'chef_poses/walking', feetX: 0.515 },
   'chef_poses/carrying_walk': { base: 'chef_skins/diner', feetX: 0.485, hand: [0.89, 0.448] }
 };
+
+/**
+ * Patches tiny enclosed transparent holes eaten out of the white toque & white apron
+ * in `chef_poses/celebrating` and `chef_poses/worried` ONCE and caches the clean base.
+ */
+function getHolePatchedBaseSprite(
+  spriteKey: ChefSpriteKey,
+  img: HTMLImageElement
+): HTMLCanvasElement | HTMLImageElement {
+  if (spriteKey !== 'chef_poses/celebrating' && spriteKey !== 'chef_poses/worried') {
+    return img;
+  }
+  const cached = holePatchedBaseCache.get(spriteKey);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return img;
+
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (w <= 0 || h <= 0) return img;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img;
+  ctx.drawImage(img, 0, 0, w, h);
+
+  let imgData: ImageData;
+  try {
+    imgData = ctx.getImageData(0, 0, w, h);
+  } catch {
+    holePatchedBaseCache.set(spriteKey, canvas);
+    return canvas;
+  }
+  const d = imgData.data;
+  const total = w * h;
+  const ext = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let qh = 0;
+  let qt = 0;
+
+  const seed = (x: number, y: number) => {
+    const idx = y * w + x;
+    if (ext[idx] || d[idx * 4 + 3] >= 40) return;
+    ext[idx] = 1;
+    queue[qt++] = idx;
+  };
+  for (let x = 0; x < w; x++) {
+    seed(x, 0);
+    seed(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    seed(0, y);
+    seed(w - 1, y);
+  }
+  while (qh < qt) {
+    const idx = queue[qh++];
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (x > 0) seed(x - 1, y);
+    if (x + 1 < w) seed(x + 1, y);
+    if (y > 0) seed(x, y - 1);
+    if (y + 1 < h) seed(x, y + 1);
+  }
+
+  // Group enclosed transparent pockets and fill only small white highlight holes (<220px)
+  const seen = new Uint8Array(total);
+  const comp: number[] = [];
+  for (let y = 1; y < Math.floor(h * 0.82); y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (ext[idx] || seen[idx] || d[idx * 4 + 3] >= 40) continue;
+      comp.length = 0;
+      let ch = 0;
+      seen[idx] = 1;
+      comp.push(idx);
+      let touchesToqueOrApron = false;
+      while (ch < comp.length) {
+        const cur = comp[ch++];
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        const ny = cy / h;
+        const nx = cx / w;
+        if (ny < 0.24 || (ny > 0.5 && ny < 0.8 && nx > 0.32 && nx < 0.78)) {
+          touchesToqueOrApron = true;
+        }
+        const nbs = [cur - 1, cur + 1, cur - w, cur + w];
+        for (const n of nbs) {
+          if (n >= 0 && n < total && !ext[n] && !seen[n] && d[n * 4 + 3] < 40) {
+            seen[n] = 1;
+            comp.push(n);
+          }
+        }
+      }
+      if (touchesToqueOrApron && comp.length <= 240) {
+        for (const p of comp) {
+          const o = p * 4;
+          d[o] = 255;
+          d[o + 1] = 245;
+          d[o + 2] = 235;
+          d[o + 3] = 255;
+        }
+      }
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  holePatchedBaseCache.set(spriteKey, canvas);
+  return canvas;
+}
 
 function selectChefSpriteKey(
   outfit: string,
@@ -456,6 +586,39 @@ function getCleanedWardrobeSprite(key: string): HTMLCanvasElement | null {
 
   const imgData = ctx.getImageData(0, 0, w, h);
   const d = imgData.data;
+
+  if (key === 'wardrobe/hat_straw' || key === 'wardrobe/acc_glasses' || key === 'wardrobe/acc_scarf') {
+    // Already clean studio PNGs on disk — tight-crop directly without re-running legacy tan shadow eraser!
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    let outC = canvas;
+    if (maxX > minX && maxY > minY) {
+      const tw = maxX - minX + 1;
+      const th = maxY - minY + 1;
+      const trimmed = document.createElement('canvas');
+      trimmed.width = tw;
+      trimmed.height = th;
+      const tctx = trimmed.getContext('2d');
+      if (tctx) {
+        tctx.drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th);
+        outC = trimmed;
+      }
+    }
+    cleanedWardrobeCache.set(key, outC);
+    return outC;
+  }
 
   const isBottomTanShadow = (r: number, g: number, b: number, y: number): boolean => {
     if (y < h * 0.6) return false;
@@ -665,9 +828,7 @@ function isLosslessDefault(ap: ChefAppearance, anchors: ChefSpriteAnchors): bool
   const hairDefault = (ap.hairColor || DEFAULT_HAIR).toUpperCase() === DEFAULT_HAIR;
   const hairStyleDefault = !ap.hairStyle || ap.hairStyle === 'bob';
   const eyeStyleDefault = !ap.eyeStyle || ap.eyeStyle === 'classic';
-  const hatMatchesNative = anchors.isCanonicalDiner
-    ? ap.hat === anchors.defaultHat || ap.hat === 'toque'
-    : ap.hat === anchors.defaultHat;
+  const hatMatchesNative = ap.hat === anchors.defaultHat;
   const accNone = ap.accessory === 'none';
   if (!skinDefault || !hairDefault || !hairStyleDefault || !eyeStyleDefault || !hatMatchesNative || !accNone) {
     return false;
@@ -687,20 +848,18 @@ function isLosslessDefault(ap: ChefAppearance, anchors: ChefSpriteAnchors): bool
 /**
  * Builds (and caches) a pixel-customized offscreen canvas from an official Chef sprite:
  * - Preserves 100% of official cel-shading & #2B1B17 dark ink outlines
- * - Recolors ONLY warm peach skin, chestnut hair, and (on canonical outfit) green shirt
- * - Cleanly masks native hat when swapped & native ponytail when hairStyle !== 'bob'
- * - Renders distinct cel-shaded hair silhouettes, eye styles, custom vector/PNG aprons,
- *   patterns, accessories, and hats.
+ * - Recolors warm peach skin, chestnut/ombre hair, and (on canonical outfit) coral-pink dress
+ * - Cleanly masks native white toque when swapped & full left hair cascade when hairStyle !== 'bob'
+ * - Suppresses protruding native white ruffled apron wings whenever a custom outfit is equipped
+ * - Renders distinct cel-shaded hair silhouettes, eye styles, custom aprons, patterns, accessories & hats.
  */
 function getCustomizedChefSprite(
   spriteKey: ChefSpriteKey,
-  img: HTMLImageElement,
+  img: HTMLCanvasElement | HTMLImageElement,
   ap: ChefAppearance,
   anchors: ChefSpriteAnchors
 ): CachedChefCanvas {
-  const replaceHat = anchors.isCanonicalDiner
-    ? !(ap.hat === anchors.defaultHat || ap.hat === 'toque')
-    : ap.hat !== anchors.defaultHat;
+  const replaceHat = ap.hat !== anchors.defaultHat;
   const customHairStyle = Boolean(ap.hairStyle && ap.hairStyle !== 'bob');
   const customEyeStyle = Boolean(ap.eyeStyle && ap.eyeStyle !== 'classic');
   const hatOverlayKey = replaceHat
@@ -735,13 +894,13 @@ function getCustomizedChefSprite(
   const hit = chefCompositeCache.get(cacheKey);
   if (hit) return hit;
 
-  const origW = img.width;
-  const origH = img.height;
-  // Generous headroom so tall bunny ears / crowns / high ponytails / wide sun hats / flowing hair never clip
-  const padX = Math.round(origW * 0.24);
-  const padTop = Math.round(origH * 0.25);
+  const origW = 'naturalWidth' in img ? img.naturalWidth || img.width : img.width;
+  const origH = 'naturalHeight' in img ? img.naturalHeight || img.height : img.height;
+  // Generous horizontal & vertical padding so wide wings (0.90h) and tall hats NEVER clip!
+  const padX = Math.round(origW * 0.48);
+  const padTop = Math.round(origH * 0.36);
   const cw = origW + padX * 2;
-  const ch = origH + padTop + 6;
+  const ch = origH + padTop + 8;
 
   const canvas = document.createElement('canvas');
   canvas.width = cw;
@@ -753,11 +912,21 @@ function getCustomizedChefSprite(
   const recolorHair = ap.hairColor.toUpperCase() !== DEFAULT_HAIR;
   const recolorShirt =
     anchors.isCanonicalDiner && ap.outfitColor.toUpperCase() !== DEFAULT_OUTFIT_COLOR;
+  const maskNativeApron = anchors.isCanonicalDiner && ap.outfit !== 'apron';
 
   let sampledFaceSkin = ap.skin || DEFAULT_SKIN;
 
-  // Step 1: Single pixel-processing pass for hat masking, ponytail masking, skin, hair, and shirt recoloring
-  if (replaceHat || customHairStyle || recolorSkin || recolorHair || recolorShirt || customEyeStyle) {
+  // Step 1: Single pixel-processing pass for hat masking, hair cascade masking, native apron suppression,
+  // and skin/hair/coral-pink-dress recoloring
+  if (
+    replaceHat ||
+    customHairStyle ||
+    recolorSkin ||
+    recolorHair ||
+    recolorShirt ||
+    maskNativeApron ||
+    customEyeStyle
+  ) {
     const imgData = ctx.getImageData(padX, padTop, origW, origH);
     const d = imgData.data;
     const total = origW * origH;
@@ -765,13 +934,14 @@ function getCustomizedChefSprite(
     const targetSkin = parseHexRgb(ap.skin);
     const targetHair = parseHexRgb(ap.hairColor);
     const targetShirt = parseHexRgb(ap.outfitColor);
+    // Dress base tone for blending away protruding native white ruffled apron edges under custom outfits
+    const dressToneRgb: [number, number, number] = recolorShirt ? targetShirt : [220, 96, 118];
 
     const isSkinColor = (r: number, g: number, b: number, h: number, s: number, v: number): boolean => {
       if (anchors.isCanonicalDiner) {
-        // Warm peach skin on the canonical chef sprite (excludes low-sat cream apron/hat & red/pink uniform)
-        return r >= 202 && r > g && g >= b && (r - b) >= 32 && h >= 10 && h <= 27 && s >= 0.21 && s <= 0.52 && v >= 0.77;
+        // Warm peach skin on canonical Bia (strictly excludes low-sat cream apron/toque & coral-pink dress H>=332||H<=10)
+        return r >= 202 && r > g && g >= b && (r - b) >= 30 && h >= 11 && h <= 27 && s >= 0.24 && s <= 0.54 && v >= 0.77;
       }
-      // Measured face/hand skin: H in [10..31], S in [0.18..0.52], V in [0.76..1.0], r > g > b
       return r >= 188 && r > g && g >= b - 2 && h >= 4 && h <= 34 && s >= 0.13 && s <= 0.58 && v >= 0.72;
     };
 
@@ -779,14 +949,16 @@ function getCustomizedChefSprite(
       if (anchors.isCanonicalDiner) {
         // Chestnut base hair + honey-blonde ombre highlights; strictly brighter than #2B1B17 ink
         const isChestnut =
-          r >= 58 && r < 210 && r > g && g >= b - 4 && h >= 2 && h <= 30 && s >= 0.34 && s <= 0.9 && v >= 0.24 && v <= 0.74;
+          r >= 58 && r < 210 && r > g && g >= b - 4 && h >= 4 && h <= 30 && s >= 0.34 && s <= 0.9 && v >= 0.24 && v <= 0.74;
         const isHoneyOmbre =
-          r >= 175 && g >= 130 && r > g && g > b && h >= 22 && h <= 45 && s >= 0.3 && s <= 0.68 && v >= 0.68;
+          r >= 175 && g >= 130 && r > g && g > b && h >= 22 && h <= 46 && s >= 0.28 && s <= 0.72 && v >= 0.66;
         return isChestnut || isHoneyOmbre;
       }
-      // Measured chestnut hair: H in [4..25], S in [0.42..0.88], V in [0.24..0.72], strictly brighter than #2B1B17 ink
       return r >= 64 && r < 205 && r > g && g >= b - 4 && h >= 1 && h <= 27 && s >= 0.36 && s <= 0.9 && v >= 0.24 && v <= 0.73;
     };
+
+    const isPinkDress = (h: number, s: number, v: number): boolean =>
+      (h >= 330 || h <= 10) && s >= 0.34 && v >= 0.3;
 
     // --- 1A. Native hat removal mask (when custom hat or 'none' is equipped) ---
     if (replaceHat) {
@@ -797,6 +969,7 @@ function getCustomizedChefSprite(
       const exPx = anchors.eyes.x * origW;
       const eyPx = anchors.eyes.y * origH;
       const eSpanPx = anchors.eyes.span * origW;
+      const isWorried = spriteKey === 'chef_poses/worried';
 
       for (let y = 0; y < origH; y++) {
         const ny = y / origH;
@@ -810,102 +983,131 @@ function getCustomizedChefSprite(
           const b = d[o + 2];
           const [h, s, v] = rgbToHsv(r, g, b);
 
-          // Protect celebration golden rays on both sides (left x<0.17, right x>0.74)
-          if (anchors.hasRays && (nx < 0.17 || nx > 0.74) && ny < 0.48) {
+          // Protect celebration golden rays strictly
+          if (anchors.hasRays && (nx < 0.2 || nx > 0.74) && ny < 0.46 && h >= 30 && h <= 68 && s >= 0.48) {
+            protectedMask[idx] = 1;
+            continue;
+          }
+          // Protect worried pose broken-heart thought bubble & blue sweat lines
+          if (isWorried && ((nx > 0.67 && ny < 0.38) || (nx < 0.16 && ny > 0.22 && ny < 0.4))) {
             protectedMask[idx] = 1;
             continue;
           }
 
-          // Tight head/bangs/ear core ellipse scaled by sprite height so wide straw-hat brim
-          // wings outside her head are NEVER accidentally protected!
-          const dxHead = (x - hxPx) / (origH * 0.215);
+          const dxHead = (x - hxPx) / (origH * 0.205);
           const dyHead = (y - (hyPx + origH * 0.02)) / (origH * 0.165);
           const inHeadCore = dxHead * dxHead + dyHead * dyHead <= 1.0;
 
-          // Protect lower body/ponytail (allow outer straw brim cleanup down to ny=0.415)
-          if (ny >= 0.415 || (ny >= 0.39 && inHeadCore)) {
-            protectedMask[idx] = 1;
-            continue;
-          }
+          if (anchors.isCanonicalDiner) {
+            // Canonical Bia wears a WHITE CHEF TOQUE strictly above ny = 0.285!
+            // Keep upper-left toque-puff outline (nx < head[0] - 0.14, ny < 0.295) UNPROTECTED so ZERO
+            // dark "antenna whisker" survives touching her left hair curve!
+            const inUpperLeftToquePuff = nx < anchors.head[0] - 0.14 && ny < 0.295;
+            if (ny >= 0.295 || (ny >= 0.275 && !inUpperLeftToquePuff)) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            // Protect eyes & face skin
+            const dxEye = (x - exPx) / (eSpanPx * 0.92);
+            const dyEye = (y - eyPx) / (origH * 0.085);
+            if (dxEye * dxEye + dyEye * dyEye < 1.0) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            if (isSkinColor(r, g, b, h, s, v) && ny >= 0.215 && inHeadCore) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            // Protect chestnut forehead bangs strictly (S >= 0.32, V <= 0.72) inside head dome / below left hair line
+            const isStrictBangs =
+              ny >= 0.18 &&
+              (!inUpperLeftToquePuff || ny >= 0.245) &&
+              r >= 58 &&
+              r < 195 &&
+              r > g &&
+              g >= b - 4 &&
+              h >= 4 &&
+              h <= 28 &&
+              s >= 0.32 &&
+              v >= 0.22 &&
+              v <= 0.72;
+            if (isStrictBangs) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            // Seed white/cream toque dome, upper-left toque puff outline/whisker, + everything above bangs hairline!
+            const isToqueCream = s < 0.35 && v >= 0.52 && ny < 0.275;
+            const aboveHairline = ny < 0.18;
+            const isLeftToqueWhisker =
+              inUpperLeftToquePuff &&
+              ((nx < anchors.head[0] - 0.22 && ny < 0.285) ||
+                (ny < 0.25 && v < 0.35) ||
+                (ny < 0.275 && s < 0.34));
+            if (isToqueCream || aboveHairline || isLeftToqueWhisker) {
+              hatMask[idx] = 1;
+            }
+          } else {
+            // Themed chef_skins/{retro,cafe,pizza,pastry,beach} native hat masking
+            if (ny >= 0.415 || (ny >= 0.39 && inHeadCore)) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            const dxEye = (x - exPx) / (eSpanPx * 0.92);
+            const dyEye = (y - eyPx) / (origH * 0.085);
+            if (dxEye * dxEye + dyEye * dyEye < 1.0) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            if (isSkinColor(r, g, b, h, s, v) && ny >= 0.205 && inHeadCore) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            const isStrictBangsHair =
+              r >= 64 &&
+              r < 185 &&
+              r > g &&
+              g >= b - 4 &&
+              h >= 1 &&
+              h <= 22 &&
+              s >= 0.38 &&
+              s <= 0.88 &&
+              v >= 0.24 &&
+              v <= 0.68;
+            if (inHeadCore && ny >= 0.185 && isStrictBangsHair) {
+              protectedMask[idx] = 1;
+              continue;
+            }
+            if (ny >= 0.39 && isStrictBangsHair) {
+              protectedMask[idx] = 1;
+              continue;
+            }
 
-          // Protect eyes strictly (white sclera + pupil area)
-          const dxEye = (x - exPx) / (eSpanPx * 0.92);
-          const dyEye = (y - eyPx) / (origH * 0.085);
-          if (dxEye * dxEye + dyEye * dyEye < 1.0) {
-            protectedMask[idx] = 1;
-            continue;
+            let isHat = false;
+            if (anchors.defaultHat === 'diner_cap') {
+              const isCapWhite = s < 0.25 && v > 0.72 && ny < 0.21;
+              const isCapRed = (h <= 15 || h >= 340) && s > 0.45 && ny < 0.2;
+              isHat = isCapWhite || isCapRed || (!inHeadCore && ny < 0.21);
+            } else if (anchors.defaultHat === 'beret') {
+              isHat =
+                (h >= 100 && h <= 185 && s >= 0.18 && v >= 0.24 && ny < 0.31) ||
+                (!inHeadCore && ny < 0.29);
+            } else if (anchors.defaultHat === 'toque') {
+              isHat = (s < 0.26 && v >= 0.65 && ny < 0.29) || (!inHeadCore && ny < 0.26);
+            } else if (anchors.defaultHat === 'pastry_bow') {
+              const isLilac = h >= 240 && h <= 338 && s >= 0.12 && v >= 0.35 && ny < 0.32;
+              const isLightCrown = s < 0.18 && v >= 0.75 && ny < 0.28;
+              isHat = isLilac || isLightCrown || (!inHeadCore && ny < 0.3);
+            } else if (anchors.defaultHat === 'sailor_bandana') {
+              const isBlue = h >= 188 && h <= 250 && s >= 0.28 && v >= 0.24 && ny < 0.34;
+              const isAnchorWhite = s < 0.22 && v >= 0.72 && ny < 0.27;
+              isHat = isBlue || isAnchorWhite || (!inHeadCore && ny < 0.33);
+            }
+            if (isHat) hatMask[idx] = 1;
           }
-
-          // Protect face skin inside head core, plus raised hands on celebrating pose
-          if (
-            isSkinColor(r, g, b, h, s, v) &&
-            ny >= 0.205 &&
-            (inHeadCore || (anchors.hasRays && ny >= 0.23))
-          ) {
-            protectedMask[idx] = 1;
-            continue;
-          }
-
-          // Tighten hair protection above ny=0.39 strictly to the head/bangs core & true chestnut hue
-          // so warm orange/ochre shaded straw-hat brim edges are never mistaken for hair!
-          const isStrictBangsHair =
-            r >= 64 &&
-            r < 185 &&
-            r > g &&
-            g >= b - 4 &&
-            h >= 1 &&
-            h <= 22 &&
-            s >= 0.38 &&
-            s <= 0.88 &&
-            v >= 0.24 &&
-            v <= 0.68;
-          if (inHeadCore && ny >= 0.185 && isStrictBangsHair) {
-            protectedMask[idx] = 1;
-            continue;
-          }
-          // Protect left ponytail below ear level (outside straw hat gold hue)
-          if (ny >= 0.39 && isStrictBangsHair) {
-            protectedMask[idx] = 1;
-            continue;
-          }
-
-          let isHat = false;
-          if (anchors.defaultHat === 'straw') {
-            // Straw yellow/gold dome & brim, red band, blue underside, plus entire outer brim wings
-            const isStrawGold =
-              h >= 20 && h <= 58 && s >= 0.26 && v >= 0.45 && (h >= 28 || s >= 0.55);
-            const isRedBand = (h <= 15 || h >= 338) && s >= 0.45 && v >= 0.28 && ny < 0.25;
-            const isBlueUnder = h >= 180 && h <= 248 && s >= 0.26 && v >= 0.22 && ny < 0.34;
-            const isOuterBrim =
-              !inHeadCore &&
-              (ny < 0.395 || (ny < 0.415 && isStrawGold)) &&
-              (!anchors.hasRays || ny < 0.39);
-            isHat = isStrawGold || isRedBand || isBlueUnder || isOuterBrim;
-          } else if (anchors.defaultHat === 'diner_cap') {
-            const isCapWhite = s < 0.25 && v > 0.72 && ny < 0.21;
-            const isCapRed = (h <= 15 || h >= 340) && s > 0.45 && ny < 0.2;
-            isHat = isCapWhite || isCapRed || (!inHeadCore && ny < 0.21);
-          } else if (anchors.defaultHat === 'beret') {
-            isHat =
-              (h >= 100 && h <= 185 && s >= 0.18 && v >= 0.24 && ny < 0.31) ||
-              (!inHeadCore && ny < 0.29);
-          } else if (anchors.defaultHat === 'toque') {
-            isHat = (s < 0.26 && v >= 0.65 && ny < 0.29) || (!inHeadCore && ny < 0.26);
-          } else if (anchors.defaultHat === 'pastry_bow') {
-            const isLilac = h >= 240 && h <= 338 && s >= 0.12 && v >= 0.35 && ny < 0.32;
-            const isLightCrown = s < 0.18 && v >= 0.75 && ny < 0.28;
-            isHat = isLilac || isLightCrown || (!inHeadCore && ny < 0.3);
-          } else if (anchors.defaultHat === 'sailor_bandana') {
-            const isBlue = h >= 188 && h <= 250 && s >= 0.28 && v >= 0.24 && ny < 0.34;
-            const isAnchorWhite = s < 0.22 && v >= 0.72 && ny < 0.27;
-            isHat = isBlue || isAnchorWhite || (!inHeadCore && ny < 0.33);
-          }
-
-          if (isHat) hatMask[idx] = 1;
         }
       }
 
-      // Dilate protected mask slightly (2px) so the dark ink outline hugging hair bangs/hands stays intact
+      // Dilate protected mask slightly (2px) so dark ink outlines hugging hair bangs/rays stay crisp
       const protectedHalo = new Uint8Array(protectedMask);
       for (let y = 0; y < origH; y++) {
         for (let x = 0; x < origW; x++) {
@@ -923,16 +1125,17 @@ function getCustomizedChefSprite(
         }
       }
 
-      // Dilate hat mask by 7px ONLY through non-protected dark outlines & anti-aliased hat fringes
+      // Dilate hat mask cleanly across non-protected #2B1B17 dark outlines & AA fringes
       let curr = new Uint8Array(hatMask);
-      const maxHatDilateY = Math.ceil(origH * 0.415);
-      for (let iter = 0; iter < 7; iter++) {
+      const maxHatDilateY = Math.ceil(origH * (anchors.isCanonicalDiner ? 0.305 : 0.415));
+      const dilateSteps = anchors.isCanonicalDiner ? 11 : 7;
+      for (let iter = 0; iter < dilateSteps; iter++) {
         const next = new Uint8Array(curr);
         for (let y = 0; y < maxHatDilateY; y++) {
           for (let x = 0; x < origW; x++) {
             const idx = y * origW + x;
             if (curr[idx] || protectedHalo[idx]) continue;
-            if (d[idx * 4 + 3] < 20) continue;
+            if (d[idx * 4 + 3] < 16) continue;
             if (
               (x > 0 && curr[idx - 1]) ||
               (x + 1 < origW && curr[idx + 1]) ||
@@ -946,7 +1149,6 @@ function getCustomizedChefSprite(
         curr = next;
       }
 
-      // Clear masked native hat pixels cleanly
       for (let i = 0; i < total; i++) {
         if (curr[i]) {
           d[i * 4 + 3] = 0;
@@ -954,12 +1156,12 @@ function getCustomizedChefSprite(
       }
 
       // Connected-component pruning: strip any disconnected floating dark outline islands
-      // left in y < 0.44h (while keeping the main body & golden celebration rays 100% intact)
+      // while preserving main body, golden celebration rays, and worried thought bubble!
       const visited = new Uint8Array(total);
       const queue = new Int32Array(total);
       let qHead = 0;
       let qTail = 0;
-      const bodySeedY = Math.floor(origH * 0.44);
+      const bodySeedY = Math.floor(origH * (anchors.isCanonicalDiner ? 0.34 : 0.44));
 
       for (let y = 0; y < origH; y++) {
         const ny = y / origH;
@@ -967,8 +1169,9 @@ function getCustomizedChefSprite(
           const idx = y * origW + x;
           if (d[idx * 4 + 3] < 24 || visited[idx]) continue;
           const nx = x / origW;
-          const isRay = anchors.hasRays && (nx < 0.17 || nx > 0.74) && ny < 0.48;
-          if (y >= bodySeedY || isRay) {
+          const isRay = anchors.hasRays && (nx < 0.2 || nx > 0.74) && ny < 0.48;
+          const isBubble = isWorried && ((nx > 0.67 && ny < 0.38) || (nx < 0.16 && ny > 0.22 && ny < 0.4));
+          if (y >= bodySeedY || isRay || isBubble) {
             visited[idx] = 1;
             queue[qTail++] = idx;
           }
@@ -1019,16 +1222,16 @@ function getCustomizedChefSprite(
       }
     }
 
-    // --- 1A-bis. Cleanly remove native left low ponytail + full #2B1B17 outline & AA fringe ---
+    // --- 1A-bis. Cleanly remove FULL native left hair cascade + pale blonde ombre tips down to ny=0.75 ---
     if (customHairStyle) {
       const ponyMask = new Uint8Array(total);
       const bodyProtect = new Uint8Array(total);
       const hxPx = anchors.head[0] * origW;
       const hyPx = anchors.head[1] * origH;
-      const yMin = Math.floor(origH * 0.34);
-      const yMax = Math.ceil(origH * 0.67);
-      const leftBound = anchors.hasRays ? anchors.head[0] - 0.12 : anchors.head[0] - 0.22;
-      const xMax = Math.ceil(origW * (anchors.head[0] - 0.08));
+      const yMin = Math.floor(origH * 0.28);
+      const yMax = Math.ceil(origH * 0.76);
+      const leftBound = anchors.hasRays ? anchors.head[0] - 0.11 : anchors.head[0] - 0.18;
+      const xMax = Math.ceil(origW * (anchors.head[0] - 0.04));
 
       const isInteriorOpaque = (x: number, y: number): boolean => {
         if (d[(y * origW + x) * 4 + 3] < 245) return false;
@@ -1052,47 +1255,59 @@ function getCustomizedChefSprite(
           const [h, s, v] = rgbToHsv(r, g, b);
 
           // Protect celebration golden rays strictly
-          if (anchors.hasRays && (nx < 0.17 || nx > 0.74) && ny < 0.48) {
+          if (anchors.hasRays && (nx < 0.2 || nx > 0.74) && ny < 0.46) {
             bodyProtect[idx] = 1;
             continue;
           }
 
-          // Head/face/ear/sideburn core ellipse (preserves left cheek sideburn lock intact!)
-          const dxHead = (x - hxPx) / (origH * 0.205);
-          const dyHead = (y - (hyPx + origH * 0.02)) / (origH * 0.175);
+          // Head/face/ear/earring core ellipse (preserves left cheek sideburn & gold hoop earring intact!)
+          const dxHead = (x - hxPx) / (origH * 0.195);
+          const dyHead = (y - (hyPx + origH * 0.02)) / (origH * 0.17);
           const inHeadFace = dxHead * dxHead + dyHead * dyHead <= 1.0;
 
-          // Exclude warm ponytail highlight specks on the far-left ponytail wing from ever matching skin
-          const inFarLeftPonyWing = anchors.hasRays
-            ? nx < anchors.head[0] - 0.16 && ny > 0.49 && ny < 0.65
-            : nx < anchors.head[0] - 0.27 && ny >= 0.425 && ny <= 0.565;
+          // Far-left ombre hair cascade zone (strictly outside Bia's torso, arm, and hand-on-hip)
+          const inFarLeftHairZone = anchors.hasRays
+            ? nx < anchors.head[0] - 0.14 && ny >= 0.46 && ny <= 0.72
+            : nx < anchors.head[0] - 0.22 && ny >= 0.36 && ny <= 0.74;
 
-          // Only protect TRUE opaque interior body/face/skin pixels (never exterior AA fringes!)
           const interior = isInteriorOpaque(x, y);
-          const isRealSkin = !inFarLeftPonyWing && interior && r >= 204 && isSkinColor(r, g, b, h, s, v);
-          const isRealBodyFill =
-            !inFarLeftPonyWing &&
-            interior &&
-            v >= 0.28 &&
-            !isHairColor(r, g, b, h, s, v) &&
-            (nx >= anchors.head[0] - 0.27 || !((h <= 34 || h >= 340) && s <= 0.55));
+          // Warm yellow/honey/cream-blonde ombre hair pixels (H in 16..56, r > g >= b)
+          const isBlondeOrChestnutHair =
+            isHairColor(r, g, b, h, s, v) ||
+            (r >= 64 && r > g && g >= b - 4 && h >= 14 && h <= 56 && s >= 0.15 && v >= 0.22);
 
-          if (inHeadFace || isRealSkin || isRealBodyFill) {
+          // Protect real skin ONLY in face/arm/hand region (never far-left blonde hair cascade!)
+          const inLeftHandZone =
+            !anchors.hasRays &&
+            nx >= anchors.head[0] - 0.25 &&
+            nx <= anchors.head[0] - 0.06 &&
+            ny >= 0.54 &&
+            ny <= 0.67;
+          const isRealSkin =
+            !inFarLeftHairZone &&
+            interior &&
+            isSkinColor(r, g, b, h, s, v) &&
+            (inHeadFace || inLeftHandZone || nx >= anchors.head[0] - 0.17 || (anchors.hasRays && ny < 0.5));
+
+          // Protect pink dress, white apron, dark leggings, and body fills (NEVER blonde hair tips!)
+          const isDressOrApron =
+            interior &&
+            (isPinkDress(h, s, v) ||
+              (s <= 0.25 && v >= 0.68 && nx >= anchors.head[0] - 0.23) ||
+              (!anchors.isCanonicalDiner && v >= 0.28 && !isBlondeOrChestnutHair));
+
+          if (inHeadFace || isRealSkin || isDressOrApron) {
             bodyProtect[idx] = 1;
             continue;
           }
 
-          // Seed ponytail mask on chestnut hair & warm hair-highlight pixels in the left ponytail zone
-          const isPonyHair =
-            isHairColor(r, g, b, h, s, v) ||
-            (interior && r >= 70 && r < 228 && r > g && g >= b - 4 && h >= 1 && h <= 34 && s >= 0.2 && v >= 0.24 && v <= 0.88);
-          if (nx < leftBound && ny >= 0.39 && ny <= 0.64 && isPonyHair) {
+          if (nx < leftBound && ny >= 0.32 && ny <= 0.74 && isBlondeOrChestnutHair) {
             ponyMask[idx] = 1;
           }
         }
       }
 
-      // Dilate bodyProtect by 3px so crisp #2B1B17 dark outlines hugging ear/cheek/arm/sleeve stay intact
+      // Dilate bodyProtect by 3px so crisp #2B1B17 dark outlines hugging ear/cheek/arm/dress stay intact
       const protectHalo = new Uint8Array(bodyProtect);
       for (let y = yMin; y < yMax; y++) {
         for (let x = 0; x < origW; x++) {
@@ -1111,11 +1326,11 @@ function getCustomizedChefSprite(
         }
       }
 
-      // Flood-dilate ponyMask up to 14px across dark #2B1B17 outlines & outer AA fringe (stopping at protectHalo)
+      // Flood-dilate ponyMask up to 16px across dark #2B1B17 outlines & outer AA fringe (stopping at protectHalo)
       let pCurr = new Uint8Array(ponyMask);
-      const dilateYMin = Math.floor(origH * 0.36);
-      const dilateYMax = Math.ceil(origH * 0.67);
-      for (let iter = 0; iter < 14; iter++) {
+      const dilateYMin = Math.floor(origH * 0.3);
+      const dilateYMax = Math.ceil(origH * 0.76);
+      for (let iter = 0; iter < 16; iter++) {
         const pNext = new Uint8Array(pCurr);
         let changed = false;
         for (let y = dilateYMin; y < dilateYMax; y++) {
@@ -1138,13 +1353,11 @@ function getCustomizedChefSprite(
         if (!changed) break;
       }
 
-      // Erase masked ponytail fill, dark outline, and exterior anti-aliased fringe cleanly
       for (let i = 0; i < total; i++) {
         if (pCurr[i]) d[i * 4 + 3] = 0;
       }
 
-      // Connected-component pruning: remove any stray disconnected dark outline tips or AA specks
-      // left floating anywhere inside the removed ponytail zone!
+      // Connected-component pruning: remove ALL stray disconnected blonde tips or dark outline specks!
       const pVisited = new Uint8Array(total);
       const pQueue = new Int32Array(total);
       let pqHead = 0;
@@ -1156,7 +1369,7 @@ function getCustomizedChefSprite(
           const idx = y * origW + x;
           if (d[idx * 4 + 3] < 24 || pVisited[idx]) continue;
           const inPonyZone = x < xMax && y >= dilateYMin && y < dilateYMax;
-          const isRay = anchors.hasRays && (x / origW < 0.17 || x / origW > 0.74) && ny < 0.48;
+          const isRay = anchors.hasRays && (x / origW < 0.2 || x / origW > 0.74) && ny < 0.48;
           if (!inPonyZone || bodyProtect[idx] || isRay) {
             pVisited[idx] = 1;
             pQueue[pqTail++] = idx;
@@ -1208,10 +1421,10 @@ function getCustomizedChefSprite(
       }
     }
 
-    // --- 1B. Skin, Hair & Green Shirt Recoloring (preserving official cel-shading & dark ink!) ---
+    // --- 1B. Skin, Hair, Coral-Pink Dress Recoloring & Native Apron Overhang Suppression ---
     const baseSkinLum = 0.87;
     const baseHairLum = 0.34;
-    const baseShirtLum = 0.56;
+    const baseDressLum = 0.52;
 
     for (let y = 0; y < origH; y++) {
       const ny = y / origH;
@@ -1228,39 +1441,36 @@ function getCustomizedChefSprite(
         if (v < 0.23) continue;
 
         // Protect golden celebration rays on sides
-        if (anchors.hasRays && (nx < 0.17 || nx > 0.74) && ny < 0.48) continue;
+        if (anchors.hasRays && (nx < 0.2 || nx > 0.74) && ny < 0.48) continue;
 
-        // 1. Hair recoloring (head + back ponytail only; protects hat, earrings, burgundy/red neck collars & boots!)
+        // 1. Hair recoloring (head + left cascade only; protects white toque, gold earrings, mouth & boots!)
         const inHairZone =
-          ny < anchors.neckY - 0.015 ||
-          (ny < anchors.neckY + 0.18 && nx < anchors.head[0] - 0.08);
+          ny < anchors.neckY - 0.01 ||
+          (ny < anchors.neckY + 0.23 && nx < anchors.head[0] - 0.08);
         if (recolorHair && inHairZone) {
-          // Exclude native hat band/crown top, gold hoop earrings, and open mouth center
           const nearMouth =
             Math.abs(nx - anchors.eyes.x) < 0.08 &&
             ny > anchors.eyes.y + 0.045 &&
             ny < anchors.eyes.y + 0.14;
-          const inStrawZone =
+          const inNativeHatZone =
             !replaceHat &&
-            ((anchors.defaultHat === 'straw' &&
-              ny < 0.235 &&
-              (h > 24 || s < 0.32 || v > 0.74 || (h < 14 && s > 0.72 && v > 0.4))) ||
-              (anchors.isCanonicalDiner && ny < 0.24 && v > 0.72));
+            anchors.isCanonicalDiner &&
+            ny < 0.245 &&
+            s < 0.34 &&
+            v > 0.58;
           const inGoldEarring =
             anchors.isCanonicalDiner &&
             ny > 0.39 &&
-            ny < 0.53 &&
-            nx > 0.29 &&
+            ny < 0.52 &&
+            nx > 0.26 &&
             nx < 0.68 &&
             h >= 34 &&
             h <= 52 &&
             s >= 0.58;
-          if (!nearMouth && !inStrawZone && !inGoldEarring && isHairColor(r, g, b, h, s, v)) {
+          if (!nearMouth && !inNativeHatZone && !inGoldEarring && isHairColor(r, g, b, h, s, v)) {
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-            // Preserve ombre highlight contrast smoothly without blowing out lighter strands
             const refLum = lum > 0.56 ? 0.62 : baseHairLum;
             const shade = Math.max(0.45, Math.min(1.28, lum / refLum));
-            // Keep black hair rich (subtle warm sheen) and silver/pastel hair crisp
             const isVeryDark = targetHair[0] + targetHair[1] + targetHair[2] < 110;
             const boost = isVeryDark ? 0.55 + shade * 0.52 : shade;
             d[o] = clampByte(targetHair[0] * boost);
@@ -1270,7 +1480,7 @@ function getCustomizedChefSprite(
           }
         }
 
-        // 2. Skin recoloring (face, ear, neck, arms & hands; excludes toque hat, flowing hair, uniform & shoes)
+        // 2. Skin recoloring (face, ear, neck, arms & hands; strictly excludes pink dress, white apron & ombre hair)
         if (recolorSkin && ny > 0.22 && ny < 0.76) {
           const inFaceArea =
             ny <= anchors.neckY + 0.025 &&
@@ -1281,18 +1491,11 @@ function getCustomizedChefSprite(
             ny >= anchors.neckY - 0.02 &&
             ny < 0.74 &&
             (!anchors.isCanonicalDiner || nx >= 0.28);
-          // Guard against cream hat brim / cuffs / gold earrings
-          const isStrawBrim =
-            !replaceHat &&
-            anchors.defaultHat === 'straw' &&
-            ny < 0.34 &&
-            (h > 28 || g - b > 62);
 
-          if ((inFaceArea || inArmArea) && !isStrawBrim && isSkinColor(r, g, b, h, s, v)) {
+          if ((inFaceArea || inArmArea) && isSkinColor(r, g, b, h, s, v)) {
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
             const shade = Math.max(0.68, Math.min(1.06, lum / baseSkinLum));
 
-            // Harmonious rosy cheek blend for darker & lighter skin tones alike
             const isCheek =
               inFaceArea &&
               ny > anchors.eyes.y + 0.025 &&
@@ -1317,26 +1520,50 @@ function getCustomizedChefSprite(
           }
         }
 
-        // 3. Canonical green shirt recoloring (sleeves & collar)
-        if (recolorShirt && ny >= anchors.neckY - 0.06 && ny <= 0.75) {
-          if (h >= 66 && h <= 152 && s >= 0.3 && v >= 0.26) {
+        // 3. Canonical coral-pink dress recoloring (blouse, puffed sleeves & ruffled dress skirt hem!)
+        if (recolorShirt && ny >= anchors.neckY - 0.02 && ny <= 0.85) {
+          const isApronHeart =
+            ap.outfit === 'apron' &&
+            ny > 0.66 &&
+            ny < 0.75 &&
+            Math.abs(nx - anchors.chest[0]) < 0.075;
+          if (!isApronHeart && isPinkDress(h, s, v)) {
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
             const isDarkTarget = targetShirt[0] + targetShirt[1] + targetShirt[2] < 220;
+            const isLightTarget = targetShirt[0] + targetShirt[1] + targetShirt[2] > 600;
             const shade = isDarkTarget
-              ? Math.max(0.75, Math.min(1.38, lum / baseShirtLum))
-              : Math.max(0.55, Math.min(1.3, lum / baseShirtLum));
+              ? Math.max(0.74, Math.min(1.38, lum / baseDressLum))
+              : isLightTarget
+                ? Math.max(0.72, Math.min(1.06, lum / baseDressLum))
+                : Math.max(0.56, Math.min(1.28, lum / baseDressLum));
             d[o] = clampByte(targetShirt[0] * shade);
             d[o + 1] = clampByte(targetShirt[1] * shade);
             d[o + 2] = clampByte(targetShirt[2] * shade);
+            continue;
+          }
+        }
+
+        // 4. Native white ruffled apron overhang suppression whenever a custom outfit is equipped on Bia:
+        // Seamlessly blends native cream/white apron wings & waist-bow into her dress color so ZERO
+        // stray white ruffles poke around the sides/bottom of custom aprons!
+        if (maskNativeApron && ny >= anchors.neckY + 0.015 && ny <= 0.82) {
+          const isCelebWhiteSleeve = anchors.hasRays && (ny < 0.55 || nx < 0.36 || nx > 0.77);
+          const isNativeWhiteApron = !isCelebWhiteSleeve && s <= 0.3 && v >= 0.6;
+          if (isNativeWhiteApron) {
+            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            const shade = Math.max(0.68, Math.min(1.05, lum * 0.92));
+            d[o] = clampByte(dressToneRgb[0] * shade);
+            d[o + 1] = clampByte(dressToneRgb[1] * shade);
+            d[o + 2] = clampByte(dressToneRgb[2] * shade);
           }
         }
       }
     }
 
-    // Sample the exact center-face skin color AFTER skin recoloring so eye overrides match 100% seamlessly
+    // Sample exact center-face skin color AFTER skin recoloring so eye masks match 100% seamlessly
     if (customEyeStyle) {
       const sx = Math.max(0, Math.min(origW - 1, Math.round(anchors.eyes.x * origW)));
-      const sy = Math.max(0, Math.min(origH - 1, Math.round((anchors.eyes.y + 0.01) * origH)));
+      const sy = Math.max(0, Math.min(origH - 1, Math.round((anchors.eyes.y + 0.025) * origH)));
       const so = (sy * origW + sx) * 4;
       if (d[so + 3] > 200) {
         sampledFaceSkin = rgbToHex(d[so], d[so + 1], d[so + 2]);
@@ -1345,7 +1572,7 @@ function getCustomizedChefSprite(
 
     ctx.putImageData(imgData, padX, padTop);
 
-    // If native hat was removed, seamlessly draw a rounded hair crown BEHIND her real forehead bangs!
+    // If native hat was removed, draw a smooth natural rounded hair crown BEHIND her real forehead bangs!
     if (replaceHat) {
       drawHairCrownBehindBangs(ctx, padX, padTop, origW, origH, anchors, ap.hairColor);
     }
@@ -1372,10 +1599,12 @@ function getCustomizedChefSprite(
         if (apronCanvas) {
           const cx = padX + anchors.chest[0] * origW;
           const cy = padTop + anchors.chest[1] * origH;
-          const drawW = origH * 0.275;
-          const drawH = origH * 0.27;
+          const celebScale = anchors.hasRays ? 0.92 : 1.0;
+          const aspect = apronCanvas.width / Math.max(1, apronCanvas.height);
+          const drawH = origH * 0.315 * celebScale;
+          const drawW = Math.min(origH * 0.35 * celebScale, drawH * aspect * 1.05);
           ctx.save();
-          ctx.translate(cx, cy + origH * 0.015);
+          ctx.translate(cx + origH * 0.007, cy + origH * 0.012);
           ctx.drawImage(apronCanvas, -drawW / 2, -drawH / 2, drawW, drawH);
           ctx.restore();
         }
@@ -1446,34 +1675,40 @@ function drawHairCrownBehindBangs(
 ): void {
   const hx = padX + anchors.head[0] * w;
   const hy = padTop + anchors.head[1] * h;
-  const rx = h * 0.195;
-  const ry = h * 0.165;
+  const rx = h * 0.172;
+  const ry = h * 0.145;
+  const cx = hx - h * 0.008;
+  const cy = hy - h * 0.036;
 
   ctx.save();
   ctx.globalCompositeOperation = 'destination-over';
 
-  // Main hair dome fill
+  // Smooth organic rounded hair crown dome matching Bia's chibi head silhouette
   ctx.fillStyle = hairColor;
   ctx.strokeStyle = VISUAL_BIBLE.outline;
-  ctx.lineWidth = Math.max(4, h * 0.025);
+  ctx.lineWidth = Math.max(4, h * 0.024);
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.ellipse(hx - h * 0.012, hy - h * 0.055, rx, ry, -0.06, Math.PI * 0.96, Math.PI * 2.08);
+  ctx.ellipse(cx, cy, rx, ry, -0.04, Math.PI * 0.96, Math.PI * 2.06);
   ctx.closePath();
   ctx.fill();
 
-  // Subtle cel-shaded highlight arc on hair crown
+  // Warm cel-shaded glossy sheen band on upper crown
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
   ctx.beginPath();
-  ctx.ellipse(hx - h * 0.022, hy - h * 0.135, rx * 0.62, ry * 0.34, -0.18, 0, Math.PI * 2);
+  ctx.ellipse(cx - rx * 0.12, cy - ry * 0.44, rx * 0.56, ry * 0.28, -0.14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(43, 27, 23, 0.14)';
+  ctx.beginPath();
+  ctx.ellipse(cx - rx * 0.65, cy + ry * 0.05, rx * 0.42, ry * 0.85, 0.15, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Crisp #2B1B17 outer ink outline around dome
+  // Crisp #2B1B17 outer ink outline around crown
   ctx.beginPath();
-  ctx.ellipse(hx - h * 0.012, hy - h * 0.055, rx, ry, -0.06, Math.PI * 0.96, Math.PI * 2.08);
+  ctx.ellipse(cx, cy, rx, ry, -0.04, Math.PI * 0.96, Math.PI * 2.06);
   ctx.stroke();
 
   ctx.restore();
@@ -1481,8 +1716,7 @@ function drawHairCrownBehindBangs(
 
 /**
  * Draws crisp cel-shaded back/side/top hair silhouettes (behind head/body via destination-over)
- * so EVERY hairStyle option ('short', 'bun', 'pigtails', 'curly', 'braids', 'wavy', 'space_buns', 'ponytail_high')
- * has an unmistakably distinct, adorable chibi silhouette matching #2B1B17 thick outlines.
+ * using unified exterior ink outlines (zero overlapping interior black circles!).
  */
 function drawCustomHairStyle(
   ctx: CanvasRenderingContext2D,
@@ -1510,192 +1744,231 @@ function drawCustomHairStyle(
 
   switch (style) {
     case 'short': {
-      // Neat tucked chin-length rounded bob behind ears
-      ctx.fillStyle = shadow;
-      ctx.beginPath();
-      ctx.ellipse(-30, 14, 15, 20, 0.18, 0, Math.PI * 2);
-      ctx.ellipse(28, 12, 13, 18, -0.15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = hairColor;
-      ctx.beginPath();
-      ctx.ellipse(-32, 10, 12, 15, 0.15, 0, Math.PI * 2);
-      ctx.fill();
+      // Neat rounded chin-length inward-curling bob hugging cheeks & neck cleanly
+      for (const dir of [-1, 1]) {
+        ctx.save();
+        ctx.scale(dir, 1);
+        ctx.fillStyle = hairColor;
+        ctx.beginPath();
+        ctx.moveTo(20, -16);
+        ctx.bezierCurveTo(38, -8, 41, 16, 28, 30);
+        ctx.quadraticCurveTo(18, 32, 16, 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = shadow;
+        ctx.beginPath();
+        ctx.ellipse(27, 22, 8, 6.5, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       break;
     }
     case 'bun': {
-      // Plump high-back chef bun peeking gracefully at upper-left crown
+      // Plump tidy chef bun tucked snugly at upper-left crown with satin red scrunchie
       ctx.fillStyle = hairColor;
       ctx.beginPath();
-      ctx.arc(-32, -32, 20, 0, Math.PI * 2);
+      ctx.arc(-26, -28, 18.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Glossy highlight arc on bun
       ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(-35, -40, 10, 5, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(-29, -35, 9, 4.5, -0.35, 0, Math.PI * 2);
       ctx.fill();
-      // Red scrunchie tie wrapping bun base
       ctx.fillStyle = '#E63946';
       ctx.beginPath();
-      ctx.ellipse(-22, -21, 9, 13, 0.65, 0, Math.PI * 2);
+      ctx.ellipse(-18, -18, 7.5, 11.5, 0.65, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       break;
     }
     case 'pigtails': {
-      // Twin bouncy side pigtails with cute coral ribbons
+      // Bouncy tapered twin pigtails with cute coral bows tucked smoothly behind ears
       for (const dir of [-1, 1]) {
         ctx.save();
         ctx.scale(dir, 1);
         ctx.fillStyle = hairColor;
         ctx.beginPath();
-        ctx.moveTo(30, 0);
-        ctx.bezierCurveTo(60, -2, 66, 28, 54, 48);
-        ctx.quadraticCurveTo(46, 40, 42, 46);
-        ctx.quadraticCurveTo(32, 34, 28, 14);
+        ctx.moveTo(26, -2);
+        ctx.bezierCurveTo(54, -4, 60, 24, 48, 46);
+        ctx.quadraticCurveTo(40, 48, 36, 38);
+        ctx.quadraticCurveTo(28, 28, 24, 12);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        // Cel-highlight streak
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.fillStyle = shadow;
         ctx.beginPath();
-        ctx.ellipse(46, 14, 6, 11, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(42, 30, 8, 12, -0.18, 0, Math.PI * 2);
         ctx.fill();
 
-        // Hair ribbon tie
-        ctx.fillStyle = '#FB7185';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
         ctx.beginPath();
-        ctx.arc(34, 6, 7.5, 0, Math.PI * 2);
+        ctx.ellipse(42, 12, 5.5, 10, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cute coral ribbon tie
+        ctx.fillStyle = '#FB7185';
+        ctx.lineWidth = 4.4;
+        ctx.beginPath();
+        ctx.ellipse(29, 3, 6.5, 4.5, -0.3, 0, Math.PI * 2);
+        ctx.ellipse(36, 7, 6.5, 4.5, 0.35, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.lineWidth = 5.4;
         ctx.restore();
       }
       break;
     }
     case 'curly': {
-      // Voluminous fluffy curly puffs framing both sides & crown
+      // Unified fluffy cloud-curls silhouette (Pass 1: exterior dark outline ONLY, Pass 2: smooth fills!)
       const puffs: readonly [number, number, number][] = [
-        [-42, -6, 18],
-        [-46, 16, 19],
-        [-34, 34, 17],
-        [40, -6, 17],
-        [44, 15, 18],
-        [34, 32, 16],
-        [-24, -28, 17],
-        [20, -28, 17]
+        [-38, -8, 17],
+        [-43, 12, 18],
+        [-34, 30, 16.5],
+        [-20, 40, 14],
+        [36, -8, 16.5],
+        [41, 12, 17.5],
+        [32, 29, 15.5],
+        [18, 38, 13.5],
+        [-22, -26, 16],
+        [18, -26, 16]
       ];
-      ctx.fillStyle = hairColor;
+      // Pass 1: thick exterior #2B1B17 silhouette stroke
+      ctx.lineWidth = 10.6;
       for (const [px, py, pr] of puffs) {
         ctx.beginPath();
         ctx.arc(px, py, pr, 0, Math.PI * 2);
-        ctx.fill();
         ctx.stroke();
       }
-      // Subtle glossy curls sheen
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      // Pass 2: clean interior fills (zero overlapping black inner rings!)
+      for (const [px, py, pr] of puffs) {
+        ctx.fillStyle = py > 20 ? shadow : hairColor;
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Soft glossy curl highlights
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.beginPath();
-      ctx.arc(-44, 10, 8, 0, Math.PI * 2);
-      ctx.arc(42, 10, 7.5, 0, Math.PI * 2);
+      ctx.ellipse(-41, 6, 6.5, 9, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(39, 6, 6, 8.5, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(-22, -31, 7, 4, -0.25, 0, Math.PI * 2);
       ctx.fill();
+      ctx.lineWidth = 5.4;
       break;
     }
     case 'braids': {
-      // Twin braided plaits descending cleanly on both sides with ribbon bows at tips
+      // Unified twin braided plaits descending smoothly on both sides with sky-blue bows
       for (const dir of [-1, 1]) {
         ctx.save();
         ctx.scale(dir, 1);
         const segs: readonly [number, number, number][] = [
-          [34, 10, 11],
-          [38, 25, 10.5],
-          [40, 40, 10],
-          [42, 54, 9]
+          [30, 8, 10.5],
+          [34, 22, 9.8],
+          [36, 36, 9],
+          [38, 49, 8]
         ];
+        // Pass 1: exterior silhouette outline
+        ctx.lineWidth = 10.4;
+        for (const [bx, by, br] of segs) {
+          ctx.beginPath();
+          ctx.ellipse(bx, by, br, br * 0.9, 0.1, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Pass 2: smooth alternating braid fills
         for (let i = 0; i < segs.length; i++) {
           const [bx, by, br] = segs[i];
           ctx.fillStyle = i % 2 === 0 ? hairColor : shadow;
           ctx.beginPath();
-          ctx.ellipse(bx, by, br, br * 0.88, 0.12, 0, Math.PI * 2);
+          ctx.ellipse(bx, by, br, br * 0.9, 0.1, 0, Math.PI * 2);
           ctx.fill();
+        }
+        // Subtle plait weave creases
+        ctx.lineWidth = 2.4;
+        for (let i = 0; i < segs.length - 1; i++) {
+          const [bx, by, br] = segs[i];
+          ctx.beginPath();
+          ctx.moveTo(bx - br * 0.6, by + br * 0.45);
+          ctx.quadraticCurveTo(bx + 1, by + br * 0.85, bx + br * 0.65, by + br * 0.4);
           ctx.stroke();
         }
         // Tapered hair tip below bow
+        ctx.lineWidth = 4.6;
         ctx.fillStyle = hairColor;
         ctx.beginPath();
-        ctx.moveTo(35, 62);
-        ctx.quadraticCurveTo(43, 76, 48, 68);
-        ctx.quadraticCurveTo(50, 62, 46, 59);
+        ctx.moveTo(33, 56);
+        ctx.quadraticCurveTo(40, 70, 45, 62);
+        ctx.quadraticCurveTo(46, 56, 42, 53);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
         // Cute sky-blue ribbon bow
         ctx.fillStyle = '#38BDF8';
+        ctx.lineWidth = 4.0;
         ctx.beginPath();
-        ctx.ellipse(36, 60, 7, 4.5, -0.3, 0, Math.PI * 2);
-        ctx.ellipse(48, 60, 7, 4.5, 0.3, 0, Math.PI * 2);
+        ctx.ellipse(33, 55, 6.5, 4.2, -0.3, 0, Math.PI * 2);
+        ctx.ellipse(44, 55, 6.5, 4.2, 0.3, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.lineWidth = 5.4;
         ctx.restore();
       }
       break;
     }
     case 'wavy': {
-      // Lush long flowing wavy hair cascading behind shoulders
-      ctx.fillStyle = shadow;
-      ctx.beginPath();
-      ctx.moveTo(-36, -6);
-      ctx.bezierCurveTo(-56, 14, -46, 38, -56, 62);
-      ctx.quadraticCurveTo(-40, 76, -24, 68);
-      ctx.lineTo(24, 68);
-      ctx.quadraticCurveTo(42, 76, 54, 60);
-      ctx.bezierCurveTo(44, 36, 52, 14, 36, -6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Lighter top wave volume on left & right cascades
-      ctx.fillStyle = hairColor;
-      ctx.beginPath();
-      ctx.moveTo(-34, -4);
-      ctx.bezierCurveTo(-50, 12, -40, 34, -49, 54);
-      ctx.quadraticCurveTo(-36, 60, -28, 48);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(34, -4);
-      ctx.bezierCurveTo(48, 12, 38, 34, 47, 52);
-      ctx.quadraticCurveTo(36, 58, 28, 46);
-      ctx.closePath();
-      ctx.fill();
-
-      // Glossy wave highlight bands
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-      ctx.beginPath();
-      ctx.ellipse(-42, 22, 6, 11, 0.25, 0, Math.PI * 2);
-      ctx.ellipse(40, 22, 6, 11, -0.25, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case 'space_buns': {
-      // Adorable double high round space buns perched left & right!
+      // Lush S-curved flowing waves cascading behind shoulders with tapered ends (NO flat rectangular cape!)
       for (const dir of [-1, 1]) {
         ctx.save();
         ctx.scale(dir, 1);
         ctx.fillStyle = hairColor;
         ctx.beginPath();
-        ctx.arc(36, -34, 18.5, 0, Math.PI * 2);
+        ctx.moveTo(22, -12);
+        ctx.bezierCurveTo(48, 2, 42, 24, 50, 44);
+        ctx.bezierCurveTo(54, 58, 42, 70, 32, 64);
+        ctx.bezierCurveTo(26, 60, 26, 48, 20, 42);
+        ctx.lineTo(18, 6);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Specular highlight arc
+
+        // Inner cel-shaded depth wave
+        ctx.fillStyle = shadow;
+        ctx.beginPath();
+        ctx.moveTo(28, 12);
+        ctx.bezierCurveTo(38, 26, 36, 46, 42, 58);
+        ctx.quadraticCurveTo(34, 62, 26, 50);
+        ctx.closePath();
+        ctx.fill();
+
+        // Glossy S-wave sheen highlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(38, 18, 5, 10, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(41, 46, 4.5, 8.5, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      break;
+    }
+    case 'space_buns': {
+      // Adorable double high round space buns tucked snugly left & right with gold bands!
+      for (const dir of [-1, 1]) {
+        ctx.save();
+        ctx.scale(dir, 1);
+        ctx.fillStyle = hairColor;
+        ctx.beginPath();
+        ctx.arc(30, -29, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
         ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
         ctx.beginPath();
-        ctx.ellipse(34, -42, 8.5, 4.5, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(28, -36, 8, 4.2, -0.25, 0, Math.PI * 2);
         ctx.fill();
-        // Cute pastel gold/pink bun band
         ctx.fillStyle = '#FACC15';
         ctx.beginPath();
-        ctx.ellipse(24, -22, 6.5, 11, -0.68, 0, Math.PI * 2);
+        ctx.ellipse(20, -18, 6, 10.5, -0.68, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -1703,27 +1976,25 @@ function drawCustomHairStyle(
       break;
     }
     case 'ponytail_high': {
-      // Jaunty high-swept ponytail arcing up and swooping gracefully down the left side
+      // Jaunty high-swept ponytail arcing smoothly from upper crown down left side
       ctx.fillStyle = hairColor;
       ctx.beginPath();
-      ctx.moveTo(-24, -26);
-      ctx.bezierCurveTo(-48, -56, -74, -24, -64, 14);
-      ctx.quadraticCurveTo(-56, 26, -48, 12);
-      ctx.bezierCurveTo(-52, -4, -44, -20, -28, -14);
+      ctx.moveTo(-20, -24);
+      ctx.bezierCurveTo(-44, -50, -68, -20, -58, 16);
+      ctx.quadraticCurveTo(-51, 26, -44, 14);
+      ctx.bezierCurveTo(-48, -2, -40, -18, -24, -12);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Glossy streak along ponytail arc
       ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(-52, -22, 6, 13, 0.45, 0, Math.PI * 2);
+      ctx.ellipse(-48, -18, 5.5, 12, 0.45, 0, Math.PI * 2);
       ctx.fill();
 
-      // Bright ribbon scrunchie at ponytail crown
       ctx.fillStyle = '#F43F5E';
       ctx.beginPath();
-      ctx.ellipse(-28, -22, 8, 11, 0.55, 0, Math.PI * 2);
+      ctx.ellipse(-24, -20, 7.5, 10.5, 0.55, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       break;
@@ -1738,8 +2009,8 @@ function drawCustomHairStyle(
 }
 
 /**
- * Renders expressive eye styles ('lashes', 'happy', 'starry', 'heart', 'wink') cleanly
- * over the official sprite's eye anchor using sampled face skin when closing an eye.
+ * Renders expressive eye styles cleanly over the official sprite's eye anchor
+ * with full 1.28x skin cover masks (zero dark ghost lash corners!) and accurate pupil centering.
  */
 function drawCustomEyeStyle(
   ctx: CanvasRenderingContext2D,
@@ -1768,104 +2039,104 @@ function drawCustomEyeStyle(
       ctx.fillStyle = '#FACC15';
       ctx.strokeStyle = VISUAL_BIBLE.outline;
       ctx.lineWidth = 1.8 * unit;
-      for (const ex of [leftX - 10 * unit, rightX + 10 * unit]) {
-        drawFourPointStar(ctx, ex, cy - 3 * unit, 6 * unit, 2.2 * unit);
+      for (const ex of [leftX - 9 * unit, rightX + 9 * unit]) {
+        drawFourPointStar(ctx, ex, cy - 2 * unit, 5.6 * unit, 2.0 * unit);
       }
     } else if (eyeStyle === 'heart') {
       ctx.fillStyle = '#F43F5E';
       ctx.strokeStyle = VISUAL_BIBLE.outline;
       ctx.lineWidth = 1.6 * unit;
-      for (const ex of [leftX - 10 * unit, rightX + 10 * unit]) {
-        drawMiniHeart(ctx, ex, cy + 5 * unit, 5.5 * unit);
+      for (const ex of [leftX - 9 * unit, rightX + 9 * unit]) {
+        drawMiniHeart(ctx, ex, cy + 5 * unit, 5.2 * unit);
       }
     }
     ctx.restore();
     return;
   }
 
-  const eyeRx = 11.5 * unit;
-  const eyeRy = 13 * unit;
+  const eyeRx = 11.2 * unit;
+  const eyeRy = 12.6 * unit;
 
   if (eyeStyle === 'lashes') {
-    // Delicate fluttery extra dark eyelashes fanning from outer upper eye rims
+    // Delicate fluttery extra dark eyelashes tucked cleanly inside cheek contours!
     ctx.strokeStyle = VISUAL_BIBLE.outline;
-    ctx.lineWidth = 2.8 * unit;
-    // Left eye outer lashes (curving up-left)
+    ctx.lineWidth = 2.6 * unit;
+    // Left eye outer lashes
     ctx.beginPath();
-    ctx.moveTo(leftX - 9 * unit, cy - 6 * unit);
-    ctx.quadraticCurveTo(leftX - 15 * unit, cy - 10 * unit, leftX - 17 * unit, cy - 13 * unit);
-    ctx.moveTo(leftX - 10 * unit, cy - 2 * unit);
-    ctx.quadraticCurveTo(leftX - 15 * unit, cy - 4 * unit, leftX - 17 * unit, cy - 6 * unit);
-    // Right eye outer lashes (curving up-right)
-    ctx.moveTo(rightX + 9 * unit, cy - 6 * unit);
-    ctx.quadraticCurveTo(rightX + 15 * unit, cy - 10 * unit, rightX + 17 * unit, cy - 13 * unit);
-    ctx.moveTo(rightX + 10 * unit, cy - 2 * unit);
-    ctx.quadraticCurveTo(rightX + 15 * unit, cy - 4 * unit, rightX + 17 * unit, cy - 6 * unit);
+    ctx.moveTo(leftX - 7.5 * unit, cy - 5.2 * unit);
+    ctx.quadraticCurveTo(leftX - 11.5 * unit, cy - 8.2 * unit, leftX - 13 * unit, cy - 10.5 * unit);
+    ctx.moveTo(leftX - 8.2 * unit, cy - 1.5 * unit);
+    ctx.quadraticCurveTo(leftX - 11.5 * unit, cy - 3 * unit, leftX - 13 * unit, cy - 4.5 * unit);
+    // Right eye outer lashes (compact so they NEVER poke past right cheek!)
+    ctx.moveTo(rightX + 6.5 * unit, cy - 5.2 * unit);
+    ctx.quadraticCurveTo(rightX + 9.5 * unit, cy - 8 * unit, rightX + 11 * unit, cy - 10 * unit);
+    ctx.moveTo(rightX + 7 * unit, cy - 1.5 * unit);
+    ctx.quadraticCurveTo(rightX + 9.5 * unit, cy - 2.8 * unit, rightX + 11 * unit, cy - 4.2 * unit);
     ctx.stroke();
 
-    // Cute soft pink eye shimmer dot
+    // Cute soft eye sparkle dot
     ctx.fillStyle = '#FFFDF9';
     ctx.beginPath();
-    ctx.arc(leftX + 3.2 * unit, cy - 4 * unit, 2.2 * unit, 0, Math.PI * 2);
-    ctx.arc(rightX + 3.2 * unit, cy - 4 * unit, 2.2 * unit, 0, Math.PI * 2);
+    ctx.arc(leftX + 2.6 * unit, cy - 2.5 * unit, 2.0 * unit, 0, Math.PI * 2);
+    ctx.arc(rightX + 2.2 * unit, cy - 2.5 * unit, 2.0 * unit, 0, Math.PI * 2);
     ctx.fill();
   } else if (eyeStyle === 'happy') {
-    // Warm cheerful curved smiling eyes (^ ^) blended seamlessly into sampled face skin
+    // Warm cheerful curved smiling eyes (^ ^) with full 1.28x skin cover (ZERO dark corner ghosts!)
     for (const ex of [leftX, rightX]) {
       ctx.fillStyle = faceSkinHex;
       ctx.beginPath();
-      ctx.ellipse(ex, cy + 0.5 * unit, eyeRx * 1.08, eyeRy * 1.08, 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, cy + 0.5 * unit, eyeRx * 1.28, eyeRy * 1.24, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.strokeStyle = VISUAL_BIBLE.outline;
-      ctx.lineWidth = 4.5 * unit;
+      ctx.lineWidth = 4.2 * unit;
       ctx.beginPath();
-      ctx.arc(ex, cy + 4 * unit, 9.2 * unit, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.arc(ex, cy + 4 * unit, 8.4 * unit, Math.PI * 1.14, Math.PI * 1.86);
       ctx.stroke();
     }
   } else if (eyeStyle === 'starry') {
     // Twinkling golden-white 4-point stars glowing right inside both dark pupils!
     for (const ex of [leftX, rightX]) {
       ctx.fillStyle = '#FEF08A';
-      drawFourPointStar(ctx, ex + 1.5 * unit, cy + 1 * unit, 6.2 * unit, 2.1 * unit);
+      drawFourPointStar(ctx, ex + 0.5 * unit, cy + 2.2 * unit, 5.6 * unit, 1.9 * unit);
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(ex - 3 * unit, cy - 4 * unit, 2.2 * unit, 0, Math.PI * 2);
+      ctx.arc(ex - 2.5 * unit, cy - 2.2 * unit, 2.0 * unit, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (eyeStyle === 'heart') {
-    // Adorable glowing rose-pink hearts shining inside both eyes!
+    // Adorable glowing rose-pink hearts shining inside both dark irises!
     for (const ex of [leftX, rightX]) {
       ctx.fillStyle = '#FB7185';
-      drawMiniHeart(ctx, ex + 1 * unit, cy + 1.5 * unit, 6.4 * unit);
+      drawMiniHeart(ctx, ex + 0.4 * unit, cy + 2.5 * unit, 5.8 * unit);
       ctx.fillStyle = '#FFF1F2';
       ctx.beginPath();
-      ctx.arc(ex - 2.2 * unit, cy - 2.2 * unit, 1.9 * unit, 0, Math.PI * 2);
+      ctx.arc(ex - 2.2 * unit, cy - 1.2 * unit, 1.8 * unit, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (eyeStyle === 'wink') {
-    // Playful wink: right eye closes into a happy curved arch with cute lash flick; left eye twinkles!
+    // Playful wink: right eye closes cleanly (1.28x skin cover!) into a happy curved arch; left eye twinkles!
     ctx.fillStyle = faceSkinHex;
     ctx.beginPath();
-    ctx.ellipse(rightX, cy + 0.5 * unit, eyeRx * 1.1, eyeRy * 1.1, 0, 0, Math.PI * 2);
+    ctx.ellipse(rightX, cy + 0.5 * unit, eyeRx * 1.28, eyeRy * 1.24, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = VISUAL_BIBLE.outline;
-    ctx.lineWidth = 4.6 * unit;
+    ctx.lineWidth = 4.2 * unit;
     ctx.beginPath();
-    ctx.arc(rightX, cy + 4 * unit, 9.5 * unit, Math.PI * 1.14, Math.PI * 1.88);
+    ctx.arc(rightX, cy + 4 * unit, 8.4 * unit, Math.PI * 1.14, Math.PI * 1.86);
     ctx.stroke();
-    // Cute playful lash flick on outer corner of winking eye
-    ctx.lineWidth = 3 * unit;
+    // Compact playful lash flick inside cheek
+    ctx.lineWidth = 2.6 * unit;
     ctx.beginPath();
-    ctx.moveTo(rightX + 8.5 * unit, cy + 0.5 * unit);
-    ctx.lineTo(rightX + 14.5 * unit, cy - 2.5 * unit);
+    ctx.moveTo(rightX + 7.2 * unit, cy + 0.5 * unit);
+    ctx.lineTo(rightX + 11 * unit, cy - 2 * unit);
     ctx.stroke();
 
     // Extra glossy glint on open left eye
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(leftX - 2.2 * unit, cy - 3.5 * unit, 2.5 * unit, 0, Math.PI * 2);
+    ctx.arc(leftX - 2.0 * unit, cy - 2.5 * unit, 2.4 * unit, 0, Math.PI * 2);
     ctx.fill();
   } else {
     drawExtraEyeStyle(ctx, eyeStyle, faceSkinHex, leftX, rightX, cy, unit, eyeRx, eyeRy);
@@ -2242,109 +2513,118 @@ function drawApronPatternAccent(
   ap: ChefAppearance,
   subtleOverlay = false
 ): void {
-  const cx = padX + anchors.chest[0] * w;
-  const cy = padTop + anchors.chest[1] * h;
-  const aw = h * 0.18;
-  const ah = h * 0.17;
+  // Center strictly over Bia's lower scalloped white apron skirt (BELOW waist, never spilling onto bodice!)
+  const cx = padX + (anchors.chest[0] + 0.022) * w;
+  const cy = padTop + (anchors.chest[1] + 0.044) * h;
+  const aw = h * 0.145;
+  const ah = h * 0.115;
   const unit = h / 220;
 
   ctx.save();
-  ctx.translate(cx, cy + h * 0.015);
+  ctx.translate(cx, cy);
+
+  // Curved apron skirt clip matching Bia's scalloped apron silhouette
+  ctx.beginPath();
+  ctx.moveTo(-aw * 0.56, -ah * 0.54);
+  ctx.lineTo(aw * 0.56, -ah * 0.54);
+  ctx.quadraticCurveTo(aw * 0.8, 0, aw * 0.64, ah * 0.56);
+  ctx.quadraticCurveTo(0, ah * 0.72, -aw * 0.64, ah * 0.56);
+  ctx.quadraticCurveTo(-aw * 0.8, 0, -aw * 0.56, -ah * 0.54);
+  ctx.closePath();
+  ctx.clip();
+
+  // Seamless warm-cream cover matching Bia's exact apron shade (#FFF0E0) so custom patterns never clash with native heart!
+  if (!subtleOverlay && ap.outfit === 'apron' && ap.pattern !== 'solid') {
+    ctx.fillStyle = '#FFF1E2';
+    ctx.beginPath();
+    ctx.ellipse(0, ah * 0.08, aw * 0.42, ah * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   if (subtleOverlay) {
     ctx.globalAlpha = 0.72;
   }
 
   if (ap.pattern === 'stripes') {
-    ctx.fillStyle = 'rgba(59, 158, 90, 0.3)';
-    for (const dx of [-aw * 0.34, 0, aw * 0.34]) {
-      ctx.fillRect(dx - 3 * unit, -ah * 0.55, 6 * unit, ah * 1.05);
+    ctx.fillStyle = 'rgba(59, 158, 90, 0.32)';
+    for (const dx of [-aw * 0.42, -aw * 0.14, aw * 0.14, aw * 0.42]) {
+      ctx.fillRect(dx - 2.6 * unit, -ah * 0.65, 5.2 * unit, ah * 1.4);
     }
   } else if (ap.pattern === 'dots') {
-    ctx.fillStyle = 'rgba(236, 72, 153, 0.48)';
+    ctx.fillStyle = 'rgba(236, 72, 153, 0.52)';
     for (const [dx, dy] of [
-      [-0.3, -0.3],
-      [0.3, -0.25],
-      [0, 0.06],
+      [-0.32, -0.26],
+      [0.32, -0.24],
+      [0, 0.04],
       [-0.28, 0.32],
       [0.28, 0.3]
     ]) {
       ctx.beginPath();
-      ctx.arc(dx * aw, dy * ah, 3.8 * unit, 0, Math.PI * 2);
+      ctx.arc(dx * aw, dy * ah, 3.6 * unit, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (ap.pattern === 'hearts') {
     ctx.fillStyle = '#EC4899';
     ctx.strokeStyle = VISUAL_BIBLE.outline;
-    ctx.lineWidth = 2.2 * unit;
+    ctx.lineWidth = 2.0 * unit;
     ctx.beginPath();
-    ctx.moveTo(0, ah * 0.26);
-    ctx.bezierCurveTo(-aw * 0.34, ah * 0.02, -aw * 0.32, -ah * 0.34, 0, -ah * 0.12);
-    ctx.bezierCurveTo(aw * 0.32, -ah * 0.34, aw * 0.34, ah * 0.02, 0, ah * 0.26);
+    ctx.moveTo(0, ah * 0.32);
+    ctx.bezierCurveTo(-aw * 0.34, ah * 0.04, -aw * 0.32, -ah * 0.34, 0, -ah * 0.1);
+    ctx.bezierCurveTo(aw * 0.32, -ah * 0.34, aw * 0.34, ah * 0.04, 0, ah * 0.32);
     ctx.fill();
     ctx.stroke();
   } else if (ap.pattern === 'stars') {
     ctx.fillStyle = '#FACC15';
     ctx.strokeStyle = VISUAL_BIBLE.outline;
-    ctx.lineWidth = 1.8 * unit;
+    ctx.lineWidth = 1.6 * unit;
     for (const [dx, dy, sz] of [
-      [-0.32, -0.26, 6.2],
-      [0.32, -0.22, 5.4],
-      [0, 0.08, 7.2],
-      [-0.28, 0.36, 5.2],
-      [0.3, 0.34, 5.8]
+      [-0.34, -0.24, 5.4],
+      [0.34, -0.22, 4.8],
+      [0, 0.06, 6.2],
+      [-0.3, 0.34, 4.6],
+      [0.3, 0.32, 5.0]
     ]) {
       drawFourPointStar(ctx, dx * aw, dy * ah, sz * unit, sz * 0.36 * unit);
       ctx.stroke();
     }
   } else if (ap.pattern === 'gingham') {
-    // Cozy picnic gingham check clipped cleanly to apron area
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(-aw * 0.62, -ah * 0.56, aw * 1.24, ah * 1.15, 6 * unit);
-    ctx.clip();
     ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
-    for (let x = -aw * 0.6; x < aw * 0.65; x += aw * 0.32) {
-      ctx.fillRect(x, -ah * 0.6, aw * 0.16, ah * 1.25);
+    for (let x = -aw * 0.7; x < aw * 0.75; x += aw * 0.32) {
+      ctx.fillRect(x, -ah * 0.7, aw * 0.15, ah * 1.45);
     }
-    for (let y = -ah * 0.54; y < ah * 0.62; y += ah * 0.34) {
-      ctx.fillRect(-aw * 0.65, y, aw * 1.3, ah * 0.17);
+    for (let y = -ah * 0.65; y < ah * 0.75; y += ah * 0.34) {
+      ctx.fillRect(-aw * 0.75, y, aw * 1.5, ah * 0.16);
     }
-    ctx.restore();
   } else if (ap.pattern === 'cherries') {
-    // Cute twin cherry motifs with bright green stems & leaves
     for (const [cxOff, cyOff, sc] of [
-      [-0.24, -0.22, 0.85],
-      [0.24, 0.18, 0.95]
+      [-0.24, -0.18, 0.8],
+      [0.24, 0.18, 0.88]
     ]) {
       ctx.save();
       ctx.translate(cxOff * aw, cyOff * ah);
       ctx.scale(sc * unit, sc * unit);
-      // Curved stems
       ctx.strokeStyle = '#15803D';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(-4, 2);
       ctx.quadraticCurveTo(-2, -7, 1, -10);
       ctx.quadraticCurveTo(4, -6, 5, 3);
       ctx.stroke();
-      // Tiny green leaf
       ctx.fillStyle = '#22C55E';
       ctx.beginPath();
       ctx.ellipse(5, -9, 4.5, 2.2, 0.3, 0, Math.PI * 2);
       ctx.fill();
-      // Twin glossy cherries
       ctx.fillStyle = '#E11D48';
       ctx.strokeStyle = VISUAL_BIBLE.outline;
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.arc(-4.5, 4, 4.6, 0, Math.PI * 2);
+      ctx.arc(-4.5, 4, 4.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(4.8, 5, 4.6, 0, Math.PI * 2);
+      ctx.arc(4.8, 5, 4.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // White specular shine dots
       ctx.fillStyle = '#FFF1F2';
       ctx.beginPath();
       ctx.arc(-6, 2.5, 1.3, 0, Math.PI * 2);
@@ -2357,15 +2637,13 @@ function drawApronPatternAccent(
   }
 
   if (!subtleOverlay && ap.outfit === 'cat_apron') {
-    // Cute cel-shaded cat pocket badge matching the Visual Bible
     ctx.strokeStyle = VISUAL_BIBLE.outline;
-    ctx.lineWidth = 3 * unit;
+    ctx.lineWidth = 2.8 * unit;
     ctx.fillStyle = '#F9A8D4';
     ctx.beginPath();
     ctx.ellipse(0, 2 * unit, aw * 0.44, ah * 0.36, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Tiny cat ears
     for (const dir of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(dir * aw * 0.14, -ah * 0.24);
@@ -2375,11 +2653,10 @@ function drawApronPatternAccent(
       ctx.fill();
       ctx.stroke();
     }
-    // Cute cat face dots
     ctx.fillStyle = VISUAL_BIBLE.outline;
     ctx.beginPath();
-    ctx.arc(-aw * 0.14, 0, 2.5 * unit, 0, Math.PI * 2);
-    ctx.arc(aw * 0.14, 0, 2.5 * unit, 0, Math.PI * 2);
+    ctx.arc(-aw * 0.14, 0, 2.4 * unit, 0, Math.PI * 2);
+    ctx.arc(aw * 0.14, 0, 2.4 * unit, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -2396,29 +2673,7 @@ function drawWardrobeAccessory(
   h: number,
   anchors: ChefSpriteAnchors
 ): void {
-  const aspect = accCanvas.width / accCanvas.height;
-
-  ctx.save();
-  if (accessory === 'glasses') {
-    const gx = padX + anchors.eyes.x * w;
-    const gy = padTop + anchors.eyes.y * h + h * 0.008;
-    const gw = anchors.eyes.span * w * 2.02;
-    const gh = gw / aspect;
-    ctx.drawImage(accCanvas, gx - gw / 2, gy - gh / 2, gw, gh);
-  } else if (accessory === 'scarf') {
-    const sx = padX + anchors.chest[0] * w;
-    const sy = padTop + (anchors.neckY + 0.032) * h;
-    const sw = h * 0.27;
-    const sh = sw / aspect;
-    ctx.drawImage(accCanvas, sx - sw / 2, sy - sh * 0.35, sw, sh);
-  } else if (accessory === 'blush_pin' || accessory === 'tomato_pin') {
-    const px = padX + (anchors.chest[0] + (anchors.hasRays ? 0.05 : 0.075)) * w;
-    const py = padTop + (anchors.neckY + 0.09) * h;
-    const pw = h * 0.115;
-    const ph = pw / aspect;
-    ctx.drawImage(accCanvas, px - pw / 2, py - ph / 2, pw, ph);
-  }
-  ctx.restore();
+  drawFittedAccessoryCanvas(ctx, accessory, accCanvas, padX, padTop, w, h, anchors);
 }
 
 /**
@@ -2560,75 +2815,85 @@ function drawVectorAccessory(
     ctx.fill();
     ctx.stroke();
   } else if (accessory === 'pearls') {
-    // Graceful curved necklace of 7 lustrous ivory pearls
+    // Graceful curved U-drape necklace of 7 dainty lustrous ivory pearls hugging neckY
     const nx = padX + anchors.chest[0] * w;
-    const ny = padTop + (anchors.neckY + 0.015) * h;
+    const ny = padTop + (anchors.neckY + 0.006) * h;
     ctx.translate(nx, ny);
     ctx.scale(unit, unit);
-    ctx.lineWidth = 3.0;
+    ctx.lineWidth = 2.6;
 
     for (let i = -3; i <= 3; i++) {
-      const px = i * 7.2;
-      const py = 7.5 - i * i * 0.72;
-      const pr = i === 0 ? 4.8 : 4.2;
+      const px = i * 4.5;
+      const py = 10.5 - i * i * 1.05;
+      const pr = i === 0 ? 3.8 : 3.2;
       ctx.fillStyle = '#FFFDF9';
       ctx.beginPath();
       ctx.arc(px, py, pr, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Subtle pearl sheen
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(px - 1.3, py - 1.3, 1.4, 0, Math.PI * 2);
+      ctx.arc(px - 1.1, py - 1.1, 1.15, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (accessory === 'neon_pin') {
-    const px = padX + (anchors.chest[0] + (anchors.hasRays ? 0.05 : 0.08)) * w;
-    const py = padTop + (anchors.neckY + 0.085) * h;
+    const px = padX + anchors.chest[0] * w + h * 0.036;
+    const py = padTop + anchors.neckY * h + h * 0.052;
     ctx.translate(px, py);
     ctx.scale(unit, unit);
     ctx.fillStyle = '#FF2E93';
-    ctx.lineWidth = 3;
-    drawFourPointStar(ctx, 0, 0, 10, 4);
+    ctx.lineWidth = 2.8;
+    drawFourPointStar(ctx, 0, 0, 8.5, 3.4);
     ctx.stroke();
     ctx.fillStyle = '#00F5D4';
     ctx.beginPath();
-    ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+    ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
     ctx.fill();
   } else if (accessory === 'gold_medal') {
     const mx = padX + anchors.chest[0] * w;
-    const my = padTop + (anchors.neckY + 0.03) * h;
+    const my = padTop + (anchors.neckY + 0.015) * h;
     ctx.translate(mx, my);
     ctx.scale(unit, unit);
     ctx.strokeStyle = '#DC2626';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4.2;
     ctx.beginPath();
-    ctx.moveTo(-12, -8);
-    ctx.lineTo(0, 8);
-    ctx.lineTo(12, -8);
+    ctx.moveTo(-9, -4);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(9, -4);
     ctx.stroke();
     ctx.fillStyle = '#FACC15';
     ctx.strokeStyle = VISUAL_BIBLE.outline;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.arc(0, 12, 8.5, 0, Math.PI * 2);
+    ctx.arc(0, 13, 8.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#FEF9C3';
+    drawFourPointStar(ctx, 0, 13, 4.6, 1.8);
   } else if (accessory === 'holo_wings') {
-    const wx = padX + anchors.chest[0] * w;
-    const wy = padTop + (anchors.neckY + 0.04) * h;
+    const wx = padX + anchors.chest[0] * w - h * 0.045;
+    const wy = padTop + (anchors.neckY + 0.035) * h;
     ctx.save();
     ctx.globalCompositeOperation = 'destination-over';
     ctx.translate(wx, wy);
     ctx.scale(unit, unit);
     for (const dir of [-1, 1]) {
-      ctx.fillStyle = 'rgba(0, 245, 212, 0.72)';
+      ctx.fillStyle = 'rgba(0, 245, 212, 0.78)';
       ctx.strokeStyle = '#E0F2FE';
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(dir * 12, 0);
-      ctx.quadraticCurveTo(dir * 52, -28, dir * 56, -4);
-      ctx.quadraticCurveTo(dir * 42, 14, dir * 14, 12);
+      ctx.moveTo(dir * 16, -2);
+      ctx.quadraticCurveTo(dir * 72, -38, dir * 82, -6);
+      ctx.quadraticCurveTo(dir * 66, 18, dir * 20, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 46, 147, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(dir * 18, 8);
+      ctx.quadraticCurveTo(dir * 54, 18, dir * 48, 36);
+      ctx.quadraticCurveTo(dir * 30, 32, dir * 16, 16);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -2651,39 +2916,12 @@ function drawCustomHatOverlay(
   const hx = padX + anchors.hat[0] * w;
   const hy = padTop + anchors.hat[1] * h;
 
-  // Use real extracted wardrobe PNGs for official hats!
+  // Use real extracted/cleaned wardrobe PNGs via unified precision fit table!
   const spriteKey = HAT_OVERLAY_KEYS[hat];
   if (spriteKey) {
     const hatCanvas = getCleanedWardrobeSprite(spriteKey);
     if (hatCanvas) {
-      const aspect = hatCanvas.width / hatCanvas.height;
-      ctx.save();
-      if (hat === 'toque') {
-        const hw = h * 0.42;
-        const hh = hw / aspect;
-        ctx.translate(hx - h * 0.015, hy - h * 0.015);
-        ctx.rotate(-0.08);
-        ctx.drawImage(hatCanvas, -hw / 2, -hh * 0.58, hw, hh);
-      } else if (hat === 'beret') {
-        const hw = h * 0.44;
-        const hh = hw / aspect;
-        ctx.translate(hx - h * 0.03, hy + h * 0.018);
-        ctx.rotate(-0.2);
-        ctx.drawImage(hatCanvas, -hw / 2, -hh * 0.56, hw, hh);
-      } else if (hat === 'diner_cap') {
-        const hw = h * 0.3;
-        const hh = hw / aspect;
-        ctx.translate(hx - h * 0.015, hy + h * 0.01);
-        ctx.rotate(-0.14);
-        ctx.drawImage(hatCanvas, -hw / 2, -hh * 0.62, hw, hh);
-      } else if (hat === 'bandana') {
-        const hw = h * 0.48;
-        const hh = hw / aspect;
-        ctx.translate(hx - h * 0.03, hy + h * 0.045);
-        ctx.rotate(-0.12);
-        ctx.drawImage(hatCanvas, -hw / 2, -hh * 0.52, hw, hh);
-      }
-      ctx.restore();
+      drawFittedHatCanvas(ctx, hat, hatCanvas, padX, padTop, w, h, anchors);
       return;
     }
   }
@@ -2693,10 +2931,10 @@ function drawCustomHatOverlay(
     return;
   }
 
-  // Crisp studio-illustrated vector hats matching the official Visual Bible for remaining hats
+  // Crisp studio-illustrated vector fallback if a hat PNG hasn't finished loading yet
   const unit = h / 220;
   ctx.save();
-  ctx.translate(hx, hy + h * 0.03);
+  ctx.translate(hx, hy + h * 0.02);
   ctx.scale(unit, unit);
   ctx.strokeStyle = VISUAL_BIBLE.outline;
   ctx.lineWidth = 5.5;
@@ -3272,10 +3510,21 @@ export function drawChef(
   const baseKey: CanonicalChefSpriteKey = extraOverride
     ? extraOverride.base
     : (spriteKey as CanonicalChefSpriteKey);
-  const anchors = SPRITE_ANCHORS[baseKey];
+  const baseAnchors = SPRITE_ANCHORS[baseKey];
+  const anchors: ChefSpriteAnchors = extraOverride
+    ? {
+        ...baseAnchors,
+        head: extraOverride.head ?? baseAnchors.head,
+        hat: extraOverride.hat ?? baseAnchors.hat,
+        eyes: extraOverride.eyes ?? baseAnchors.eyes,
+        chest: extraOverride.chest ?? baseAnchors.chest,
+        neckY: extraOverride.neckY ?? baseAnchors.neckY
+      }
+    : baseAnchors;
   const feetX = extraOverride?.feetX ?? anchors.feet[0];
   const feetY = anchors.feet[1];
   const handAnchor = extraOverride?.hand ?? anchors.hand;
+  const patchedImg = getHolePatchedBaseSprite(spriteKey, img);
 
   ctx.save();
   ctx.translate(x, y);
@@ -3390,9 +3639,9 @@ export function drawChef(
   ctx.scale(facing * sx, sy);
 
   if (isLosslessDefault(ap, anchors)) {
-    ctx.drawImage(img, spriteLeft, spriteTop, dw, dh);
+    ctx.drawImage(patchedImg, spriteLeft, spriteTop, dw, dh);
   } else {
-    const custom = getCustomizedChefSprite(spriteKey, img, ap, anchors);
+    const custom = getCustomizedChefSprite(spriteKey, patchedImg, ap, anchors);
     const pxToWorld = dh / custom.origH;
     ctx.drawImage(
       custom.canvas,

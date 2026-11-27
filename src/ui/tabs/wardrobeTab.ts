@@ -279,7 +279,7 @@ export function renderWardrobeTab(
   body.innerHTML = `
     <div class="wardrobe-layout">
       <div class="chef-preview-box">
-        <canvas id="wardrobe-chef-canvas" class="chef-canvas" width="180" height="175"></canvas>
+        <canvas id="wardrobe-chef-canvas" class="chef-canvas" width="212" height="200"></canvas>
         <div class="chef-preview-meta">
           <strong class="font-title" id="ward-preview-name">${safePlayerName}</strong>
           <div class="pose-toggle-row" role="group" aria-label="Animação da Chef">
@@ -501,8 +501,8 @@ export function renderWardrobeTab(
 
   const canvas = body.querySelector('#wardrobe-chef-canvas') as HTMLCanvasElement;
   const ctx = canvas.getContext('2d')!;
-  const logicalW = 180;
-  const logicalH = 175;
+  const logicalW = 212;
+  const logicalH = 200;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(logicalW * dpr);
   canvas.height = Math.round(logicalH * dpr);
@@ -517,21 +517,21 @@ export function renderWardrobeTab(
       const nextTime = state.previewTime + dt;
       state.setPreviewTime(nextTime);
       ctx.clearRect(0, 0, logicalW, logicalH);
-      drawChef(ctx, hasPet ? 110 : 90, 152, {
+      drawChef(ctx, hasPet ? 128 : 106, 182, {
         appearance: save.chef,
         pose: state.pose,
         time: nextTime,
         facing: 1,
-        scale: hasPet ? 1.65 : 1.85
+        scale: hasPet ? 1.48 : 1.62
       });
       if (hasPet && save.equippedPet !== 'none') {
-        drawPet(ctx, 40, 150, {
+        drawPet(ctx, 44, 180, {
           petId: save.equippedPet,
           time: nextTime,
           facing: 1,
           moving: state.pose === 'walking',
           happy: state.pose === 'celebrating',
-          scale: 0.92
+          scale: 0.86
         });
       }
     }

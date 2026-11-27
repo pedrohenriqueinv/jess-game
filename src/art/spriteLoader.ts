@@ -146,6 +146,7 @@ export const ALL_SPRITE_PATHS: string[] = [
   'staff/staff_subchef',
   'staff/mascot_mouse_chef',
   // Wardrobe
+  'wardrobe/hat_straw',
   'wardrobe/hat_toque',
   'wardrobe/hat_beret',
   'wardrobe/hat_diner',
@@ -263,6 +264,7 @@ const CORE_CANVAS_SPRITES: readonly string[] = [
   'chef_poses/celebrating',
   'chef_poses/worried',
   'chef_skins/diner',
+  'wardrobe/hat_straw',
   // In-canvas status badges
   'ui/ui_prep',
   'ui/ui_ready',
