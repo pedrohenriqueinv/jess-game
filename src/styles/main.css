@@ -2553,3 +2553,33 @@ h3,
     max-width: 110px;
   }
 }
+
+.music-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f5e6cc;
+  border: 2px solid var(--cream-border);
+  border-radius: 11px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--outline);
+}
+
+.music-volume-row label {
+  flex-shrink: 0;
+}
+
+.music-vol-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: #16a34a;
+  cursor: pointer;
+}
+
+.music-vol-pct {
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

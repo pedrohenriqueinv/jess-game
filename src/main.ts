@@ -38,6 +38,7 @@ let siteUnlocked = false;
 
 function syncMusicPlayback(triggerPlay = false): void {
   audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
+  audio.setMusicVolume(save.musicVolume ?? 0.28);
   audio.setMusicSource(save.musicSource);
 
   if (!save.musicEnabled) {
@@ -45,7 +46,7 @@ function syncMusicPlayback(triggerPlay = false): void {
     audio.stopMusic();
   } else if (save.musicSource === 'spotify') {
     audio.stopMusic();
-    if (triggerPlay && siteUnlocked) {
+    if (triggerPlay && siteUnlocked && !spotifyPlayer.getQueueStatus().isPlaying) {
       spotifyPlayer.play();
     }
   } else {
@@ -62,6 +63,7 @@ function syncMusicPlayback(triggerPlay = false): void {
 
 const musicDock = new MusicDock(musicDockRoot, {
   onSwitchSource: (nextSource: MusicSource) => {
+    if (save.musicSource === nextSource) return;
     save.musicSource = nextSource;
     persistSave(save);
     audio.unlock();
@@ -74,6 +76,11 @@ const musicDock = new MusicDock(musicDockRoot, {
     audio.unlock();
     audio.tap();
     syncMusicPlayback(save.musicEnabled);
+  },
+  onChangeVolume: (volume: number) => {
+    save.musicVolume = volume;
+    audio.setMusicVolume(volume);
+    persistSave(save);
   },
   onNextRandom: () => {
     audio.unlock();
@@ -337,6 +344,11 @@ function openPauseModal(): void {
               <button class="btn-wood" id="p-mus-src" style="min-height:44px">
                 ${save.musicSource === 'spotify' ? '🎧 Trilha: Playlist Spotify' : '🎹 Trilha: Música do Jogo'}
               </button>
+              <div class="music-volume-row">
+                <label for="p-vol-slider">🔉 Volume</label>
+                <input id="p-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? 0.28) * 100)}" aria-label="Volume da música" />
+                <span id="p-vol-label" class="music-vol-pct">${Math.round((save.musicVolume ?? 0.28) * 100)}%</span>
+              </div>
               <button class="btn-wood btn-danger" id="p-end" style="min-height:44px">🏁 Encerrar Dia Agora</button>
             </div>
           </div>
@@ -391,6 +403,16 @@ function openPauseModal(): void {
       audio.tap();
       syncMusicPlayback(save.musicEnabled);
       renderPause();
+    });
+    const pVolSlider = overlayRoot.querySelector('#p-vol-slider') as HTMLInputElement | null;
+    const pVolLabel = overlayRoot.querySelector('#p-vol-label') as HTMLElement | null;
+    pVolSlider?.addEventListener('input', () => {
+      const vol = Math.max(0, Math.min(1, Number(pVolSlider.value) / 100));
+      save.musicVolume = vol;
+      audio.setMusicVolume(vol);
+      if (pVolLabel) pVolLabel.textContent = `${Math.round(vol * 100)}%`;
+      persistSave(save);
+      musicDock.sync(save);
     });
     overlayRoot.querySelector('#p-end')?.addEventListener('click', () => {
       pauseModalOpen = false;

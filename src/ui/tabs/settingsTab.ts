@@ -57,6 +57,11 @@ export function renderSettingsTab(
         <button type="button" class="tab-pill active" id="set-mus-src">
           ${save.musicSource === 'spotify' ? '🎧 Trilha: Playlist Spotify (Aleatória)' : '🎹 Trilha: Música do Jogo'}
         </button>
+        <div class="music-volume-row" style="width:100%">
+          <label for="set-vol-slider">🔉 Volume</label>
+          <input id="set-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="${Math.round((save.musicVolume ?? 0.28) * 100)}" aria-label="Volume da música" />
+          <span id="set-vol-label" class="music-vol-pct">${Math.round((save.musicVolume ?? 0.28) * 100)}%</span>
+        </div>
         ${
           supportsVibrate
             ? `<button type="button" class="tab-pill ${save.vibrationEnabled ? 'active' : ''}" id="set-vib">📳 Vibração: ${save.vibrationEnabled ? 'Ligada' : 'Desligada'}</button>`
@@ -111,7 +116,7 @@ export function renderSettingsTab(
   body.querySelector('#set-mus')?.addEventListener('click', () => {
     save.musicEnabled = !save.musicEnabled;
     audio.configure(save.soundEnabled, save.musicEnabled, save.vibrationEnabled);
-    if (save.musicEnabled) audio.startMusic();
+    if (save.musicEnabled && save.musicSource === 'game') audio.startMusic();
     audio.tap();
     persistSave(save);
     onMusicChange?.();
@@ -128,6 +133,15 @@ export function renderSettingsTab(
     persistSave(save);
     onMusicChange?.();
     refresh();
+  });
+  const volSlider = body.querySelector('#set-vol-slider') as HTMLInputElement | null;
+  const volLabel = body.querySelector('#set-vol-label') as HTMLElement | null;
+  volSlider?.addEventListener('input', () => {
+    const vol = Math.max(0, Math.min(1, Number(volSlider.value) / 100));
+    save.musicVolume = vol;
+    audio.setMusicVolume(vol);
+    if (volLabel) volLabel.textContent = `${Math.round(vol * 100)}%`;
+    persistSave(save);
   });
   if (supportsVibrate) {
     body.querySelector('#set-vib')?.addEventListener('click', () => {

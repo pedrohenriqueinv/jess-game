@@ -287,6 +287,7 @@ export function createDefaultSave(): SaveData {
     graphicsQuality: 'high',
     soundEnabled: true,
     musicEnabled: true,
+    musicVolume: 0.28,
     musicSource: 'spotify',
     vibrationEnabled: true,
     pinnedGoal: {
@@ -429,6 +430,10 @@ export function loadSave(): SaveData {
         : def.graphicsQuality,
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : def.soundEnabled,
       musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : def.musicEnabled,
+      musicVolume:
+        typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+          ? Math.max(0, Math.min(1, parsed.musicVolume))
+          : def.musicVolume,
       musicSource: (parsed.musicSource === 'game' ? 'game' : 'spotify') as MusicSource,
       vibrationEnabled:
         typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : def.vibrationEnabled,

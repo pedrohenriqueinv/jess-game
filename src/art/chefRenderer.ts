@@ -767,11 +767,23 @@ function getCustomizedChefSprite(
     const targetShirt = parseHexRgb(ap.outfitColor);
 
     const isSkinColor = (r: number, g: number, b: number, h: number, s: number, v: number): boolean => {
+      if (anchors.isCanonicalDiner) {
+        // Warm peach skin on the canonical chef sprite (excludes low-sat cream apron/hat & red/pink uniform)
+        return r >= 202 && r > g && g >= b && (r - b) >= 32 && h >= 10 && h <= 27 && s >= 0.21 && s <= 0.52 && v >= 0.77;
+      }
       // Measured face/hand skin: H in [10..31], S in [0.18..0.52], V in [0.76..1.0], r > g > b
       return r >= 188 && r > g && g >= b - 2 && h >= 4 && h <= 34 && s >= 0.13 && s <= 0.58 && v >= 0.72;
     };
 
     const isHairColor = (r: number, g: number, b: number, h: number, s: number, v: number): boolean => {
+      if (anchors.isCanonicalDiner) {
+        // Chestnut base hair + honey-blonde ombre highlights; strictly brighter than #2B1B17 ink
+        const isChestnut =
+          r >= 58 && r < 210 && r > g && g >= b - 4 && h >= 2 && h <= 30 && s >= 0.34 && s <= 0.9 && v >= 0.24 && v <= 0.74;
+        const isHoneyOmbre =
+          r >= 175 && g >= 130 && r > g && g > b && h >= 22 && h <= 45 && s >= 0.3 && s <= 0.68 && v >= 0.68;
+        return isChestnut || isHoneyOmbre;
+      }
       // Measured chestnut hair: H in [4..25], S in [0.42..0.88], V in [0.24..0.72], strictly brighter than #2B1B17 ink
       return r >= 64 && r < 205 && r > g && g >= b - 4 && h >= 1 && h <= 27 && s >= 0.36 && s <= 0.9 && v >= 0.24 && v <= 0.73;
     };
@@ -1218,28 +1230,39 @@ function getCustomizedChefSprite(
         // Protect golden celebration rays on sides
         if (anchors.hasRays && (nx < 0.17 || nx > 0.74) && ny < 0.48) continue;
 
-        // 1. Hair recoloring (head + back ponytail only; protects burgundy/red neck collars & boots!)
+        // 1. Hair recoloring (head + back ponytail only; protects hat, earrings, burgundy/red neck collars & boots!)
         const inHairZone =
           ny < anchors.neckY - 0.015 ||
-          (ny < anchors.neckY + 0.075 && nx < anchors.head[0] - 0.08);
+          (ny < anchors.neckY + 0.18 && nx < anchors.head[0] - 0.08);
         if (recolorHair && inHairZone) {
-          // Exclude native hat band/crown top and open mouth center
+          // Exclude native hat band/crown top, gold hoop earrings, and open mouth center
           const nearMouth =
             Math.abs(nx - anchors.eyes.x) < 0.08 &&
             ny > anchors.eyes.y + 0.045 &&
             ny < anchors.eyes.y + 0.14;
           const inStrawZone =
             !replaceHat &&
-            anchors.defaultHat === 'straw' &&
-            ny < 0.22 &&
-            (h > 25 || (h < 14 && s > 0.72 && v > 0.4));
-          if (!nearMouth && !inStrawZone && isHairColor(r, g, b, h, s, v)) {
+            ((anchors.defaultHat === 'straw' &&
+              ny < 0.235 &&
+              (h > 24 || s < 0.32 || v > 0.74 || (h < 14 && s > 0.72 && v > 0.4))) ||
+              (anchors.isCanonicalDiner && ny < 0.24 && v > 0.72));
+          const inGoldEarring =
+            anchors.isCanonicalDiner &&
+            ny > 0.39 &&
+            ny < 0.53 &&
+            nx > 0.29 &&
+            nx < 0.68 &&
+            h >= 34 &&
+            h <= 52 &&
+            s >= 0.58;
+          if (!nearMouth && !inStrawZone && !inGoldEarring && isHairColor(r, g, b, h, s, v)) {
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-            // Map source chestnut cel-shading smoothly onto target hair color
-            const shade = Math.max(0.45, Math.min(1.42, lum / baseHairLum));
+            // Preserve ombre highlight contrast smoothly without blowing out lighter strands
+            const refLum = lum > 0.56 ? 0.62 : baseHairLum;
+            const shade = Math.max(0.45, Math.min(1.28, lum / refLum));
             // Keep black hair rich (subtle warm sheen) and silver/pastel hair crisp
             const isVeryDark = targetHair[0] + targetHair[1] + targetHair[2] < 110;
-            const boost = isVeryDark ? 0.55 + shade * 0.55 : shade;
+            const boost = isVeryDark ? 0.55 + shade * 0.52 : shade;
             d[o] = clampByte(targetHair[0] * boost);
             d[o + 1] = clampByte(targetHair[1] * boost);
             d[o + 2] = clampByte(targetHair[2] * boost);
@@ -1247,30 +1270,36 @@ function getCustomizedChefSprite(
           }
         }
 
-        // 2. Skin recoloring (face, ear, neck, arms & hands; excludes straw hat & shoes)
-        if (recolorSkin && ny > 0.19 && ny < 0.79) {
+        // 2. Skin recoloring (face, ear, neck, arms & hands; excludes toque hat, flowing hair, uniform & shoes)
+        if (recolorSkin && ny > 0.22 && ny < 0.76) {
           const inFaceArea =
-            ny <= anchors.neckY + 0.03 &&
-            Math.abs(nx - anchors.head[0]) < 0.36;
-          const inArmArea = ny >= anchors.neckY - 0.02 && ny < 0.79;
-          // Guard against cream cafe blouse sleeves or straw hat brim
+            ny <= anchors.neckY + 0.025 &&
+            (anchors.isCanonicalDiner
+              ? nx >= 0.34 && nx <= 0.76
+              : Math.abs(nx - anchors.head[0]) < 0.36);
+          const inArmArea =
+            ny >= anchors.neckY - 0.02 &&
+            ny < 0.74 &&
+            (!anchors.isCanonicalDiner || nx >= 0.28);
+          // Guard against cream hat brim / cuffs / gold earrings
           const isStrawBrim =
             !replaceHat &&
             anchors.defaultHat === 'straw' &&
             ny < 0.34 &&
-            (h > 31 || g - b > 62);
+            (h > 28 || g - b > 62);
 
           if ((inFaceArea || inArmArea) && !isStrawBrim && isSkinColor(r, g, b, h, s, v)) {
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-            const shade = Math.max(0.68, Math.min(1.08, lum / baseSkinLum));
+            const shade = Math.max(0.68, Math.min(1.06, lum / baseSkinLum));
 
             // Harmonious rosy cheek blend for darker & lighter skin tones alike
             const isCheek =
               inFaceArea &&
               ny > anchors.eyes.y + 0.025 &&
-              ny < anchors.eyes.y + 0.135 &&
+              ny < anchors.eyes.y + 0.115 &&
+              Math.abs(nx - anchors.eyes.x) < 0.18 &&
               h < 18 &&
-              s > 0.36;
+              s > 0.34;
 
             if (isCheek) {
               const sr = targetSkin[0] * shade;

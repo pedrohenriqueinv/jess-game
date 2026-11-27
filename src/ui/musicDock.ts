@@ -5,6 +5,7 @@ import { SPOTIFY_PLAYLIST_NAME, SPOTIFY_PLAYLIST_URL } from '../data/spotifyPlay
 export interface MusicDockCallbacks {
   onSwitchSource: (nextSource: MusicSource) => void;
   onToggleMusicEnabled: () => void;
+  onChangeVolume: (volume: number) => void;
   onNextRandom: () => void;
 }
 
@@ -30,6 +31,8 @@ export class MusicDock {
   private elTrackPos: HTMLElement | null = null;
   private elDockMuteBtn: HTMLButtonElement | null = null;
   private elDockGameMuteBtn: HTMLButtonElement | null = null;
+  private elVolSlider: HTMLInputElement | null = null;
+  private elVolLabel: HTMLElement | null = null;
 
   constructor(root: HTMLElement, callbacks: MusicDockCallbacks) {
     this.root = root;
@@ -100,6 +103,14 @@ export class MusicDock {
       this.elDockGameMuteBtn.classList.toggle('is-muted', !save.musicEnabled);
     }
 
+    const volPct = Math.round((save.musicVolume ?? 0.28) * 100);
+    if (this.elVolSlider && Number(this.elVolSlider.value) !== volPct) {
+      this.elVolSlider.value = String(volPct);
+    }
+    if (this.elVolLabel) {
+      this.elVolLabel.textContent = `${volPct}%`;
+    }
+
     if (this.elToggleBtn) {
       this.elToggleBtn.setAttribute('aria-expanded', String(this.expanded));
       this.elToggleBtn.classList.toggle('is-open', this.expanded);
@@ -148,6 +159,11 @@ export class MusicDock {
             <button type="button" class="btn-wood music-act-btn" id="dock-game-mute-btn">🔊 Música: ON</button>
           </div>
         </div>
+        <div class="music-volume-row">
+          <label for="dock-vol-slider">🔉 Volume</label>
+          <input id="dock-vol-slider" class="music-vol-slider" type="range" min="0" max="100" step="5" value="28" aria-label="Volume da música do jogo" />
+          <span id="dock-vol-label" class="music-vol-pct">28%</span>
+        </div>
       </div>
       <div class="music-dock-bar">
         <button type="button" class="hud-pill music-pill-btn" id="music-dock-toggle" aria-expanded="false" title="Abrir player de música">
@@ -173,6 +189,8 @@ export class MusicDock {
     this.elTrackPos = this.root.querySelector('#dock-track-pos');
     this.elDockMuteBtn = this.root.querySelector('#dock-btn-mute');
     this.elDockGameMuteBtn = this.root.querySelector('#dock-game-mute-btn');
+    this.elVolSlider = this.root.querySelector('#dock-vol-slider');
+    this.elVolLabel = this.root.querySelector('#dock-vol-label');
 
     const embedSlot = this.root.querySelector('#spotify-embed-slot') as HTMLElement | null;
     if (embedSlot) {
@@ -210,6 +228,15 @@ export class MusicDock {
 
     this.elDockMuteBtn?.addEventListener('click', () => this.cbs.onToggleMusicEnabled());
     this.elDockGameMuteBtn?.addEventListener('click', () => this.cbs.onToggleMusicEnabled());
+
+    this.elVolSlider?.addEventListener('input', () => {
+      if (!this.elVolSlider) return;
+      const vol = Math.max(0, Math.min(1, Number(this.elVolSlider.value) / 100));
+      if (this.elVolLabel) {
+        this.elVolLabel.textContent = `${Math.round(vol * 100)}%`;
+      }
+      this.cbs.onChangeVolume(vol);
+    });
 
     this.unsubPlayer = spotifyPlayer.onChange(() => {
       if (this.lastSave) this.sync(this.lastSave);

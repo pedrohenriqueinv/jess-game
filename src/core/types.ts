@@ -393,6 +393,7 @@ export interface SaveData {
   graphicsQuality: GraphicsQuality;
   soundEnabled: boolean;
   musicEnabled: boolean;
+  musicVolume: number;
   musicSource: MusicSource;
   vibrationEnabled: boolean;
   pinnedGoal: PinnedGoal | null;

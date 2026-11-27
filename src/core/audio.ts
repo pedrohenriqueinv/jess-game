@@ -94,6 +94,7 @@ class SoundEngine {
   private paused = false;
   private inBackground = false;
   private musicSource: MusicSource = 'game';
+  private musicVolume = 0.28;
   private musicTimer: number | null = null;
   private musicWanted = false;
   private noteIndex = 0;
@@ -116,11 +117,11 @@ class SoundEngine {
         try {
           this.ctx = new AC();
           this.masterGain = this.ctx.createGain();
-          this.masterGain.gain.value = 1;
+          this.masterGain.gain.value = 0.72;
           this.masterGain.connect(this.ctx.destination);
 
           this.musicGain = this.ctx.createGain();
-          this.musicGain.gain.value = 0.85;
+          this.musicGain.gain.value = this.musicVolume * 0.42;
           this.musicFilter = this.ctx.createBiquadFilter();
           this.musicFilter.type = 'lowpass';
           this.musicFilter.frequency.value = THEME_PATTERNS[this.currentTheme].cutoff;
@@ -149,7 +150,16 @@ class SoundEngine {
     }
   }
 
+  public setMusicVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.28));
+    this.musicVolume = clamped;
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(clamped * 0.42, this.ctx.currentTime, 0.03);
+    }
+  }
+
   public setMusicSource(source: MusicSource): void {
+    if (this.musicSource === source) return;
     this.musicSource = source;
     if (source === 'spotify') {
       this.clearMusicInterval();
@@ -164,7 +174,6 @@ class SoundEngine {
     const next = restaurantToTheme(restaurantId);
     if (this.currentTheme === next) return;
     this.currentTheme = next;
-    this.noteIndex = 0;
     this.updateMusicFilterCutoff();
     if (this.musicTimer !== null) {
       this.clearMusicInterval();

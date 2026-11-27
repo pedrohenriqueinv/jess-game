@@ -107,14 +107,20 @@ class SpotifyPlaylistPlayer {
 
   public play(): void {
     this.wantPlaying = true;
+    if (this.isPlaying || this.pendingPlay) {
+      return;
+    }
     if (!this.isReady) {
       this.pendingPlay = true;
       this.ensureInitialized(true);
       return;
     }
-    this.pendingPlay = false;
     try {
-      this.controller?.play();
+      if (this.lastPosition > 400 && this.lastDuration > 0 && this.lastPosition < this.lastDuration - 800) {
+        this.controller?.resume();
+      } else {
+        this.controller?.play();
+      }
     } catch {
       // ignore autoplay restriction until user clicks play inside embed
     }
